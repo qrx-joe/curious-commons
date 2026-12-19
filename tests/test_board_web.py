@@ -32,6 +32,14 @@ class BoardWebTest(unittest.TestCase):
             with response:
                 return response.status, json.load(response)
 
+        def page(path):
+            try:
+                response = urlopen(Request(origin + path), timeout=5)
+            except HTTPError as error:
+                response = error
+            with response:
+                return response.status, response.headers.get_content_type()
+
         def action(role, act, *, session=None, origin=None, **fields):
             payload = {"role": role, "action": act,
                        "session": initial["session"] if session is None else session, **fields}
@@ -43,6 +51,12 @@ class BoardWebTest(unittest.TestCase):
         def restart(session, **headers):
             return request("/api/board/restart", {"session": session},
                            {"Content-Type": "application/json", **headers})
+
+        # The board page is served with its assets. Server sources are not.
+        for path, kind in (("/board.html", "text/html"), ("/board.css", "text/css"),
+                           ("/board.js", "text/javascript")):
+            self.assertEqual(page(path), (200, kind), path)
+        self.assertEqual(page("/board.py")[0], 404)
 
         status, initial = request("/api/board")
         self.assertEqual(status, 200)

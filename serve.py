@@ -33,6 +33,9 @@ STATIC = {
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/design.css": ("design.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/board.html": ("board.html", "text/html; charset=utf-8"),
+    "/board.css": ("board.css", "text/css; charset=utf-8"),
+    "/board.js": ("board.js", "text/javascript; charset=utf-8"),
     "/assets/mutual-aid.webp": ("assets/mutual-aid.webp", "image/webp"),
 }
 

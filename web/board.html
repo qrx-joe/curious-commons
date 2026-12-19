@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5ef">
+  <title>互助任务板 · 好奇公社 Curious Commons</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="board.css">
+  <script src="board.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#board">跳到任务板</a>
+  <header class="site-header wrap">
+    <a class="brand" href="index.html" aria-label="好奇公社首页">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span><strong>好奇公社</strong><small>CURIOUS COMMONS</small></span>
+    </a>
+    <div class="header-tools">
+      <span id="connection" class="pill connection" data-tone="neutral"><i aria-hidden="true"></i><span id="connection-label">等待连接</span></span>
+      <nav class="site-nav" aria-label="主导航">
+        <a href="index.html">单任务演示</a>
+        <a href="design.html">设计规范 <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap workspace" id="board" tabindex="-1">
+    <header class="page-heading">
+      <h1>互助任务板</h1>
+      <button class="button button-secondary" id="restart" type="button" aria-disabled="true">重新开始演示</button>
+      <p>三位成员共用一本积分账。发布任务时积分先存进任务，交付并确认后转给帮忙的人。</p>
+    </header>
+
+    <div class="board-grid">
+      <div class="board-main">
+        <section class="panel board-panel" aria-labelledby="role-legend">
+          <fieldset class="role-control" id="board-role">
+            <legend id="role-legend">当前操作身份</legend>
+            <div class="segmented segmented-four">
+              <label><input type="radio" name="role" value="A" checked><span><b>A</b> 成员</span></label>
+              <label><input type="radio" name="role" value="B"><span><b>B</b> 成员</span></label>
+              <label><input type="radio" name="role" value="C"><span><b>C</b> 成员</span></label>
+              <label><input type="radio" name="role" value="D"><span><b>D</b> 非成员</span></label>
+            </div>
+          </fieldset>
+          <p class="action-hint" id="role-hint">连接模拟器后即可操作。</p>
+        </section>
+
+        <form class="panel publish-form" id="publish">
+          <h2 class="form-title">发布一个任务</h2>
+          <p class="form-hint" id="publish-hint">积分从当前身份的余额扣入托管。标题最多约 21 个汉字。</p>
+          <div class="publish-fields">
+            <label class="field" for="title">任务标题
+              <input id="title" name="title" type="text" autocomplete="off" placeholder="帮我用手机试玩网页" aria-describedby="publish-hint">
+            </label>
+            <label class="field" for="reward">悬赏积分
+              <input id="reward" name="reward" type="number" inputmode="numeric" min="0" step="1" value="5">
+            </label>
+          </div>
+          <div class="publish-actions">
+            <button class="button button-primary" id="publish-button" type="submit" aria-disabled="true">发布并托管</button>
+          </div>
+          <p id="publish-feedback" class="feedback" data-tone="neutral" role="status"></p>
+        </form>
+
+        <section class="panel board-panel" aria-labelledby="tasks-title">
+          <header class="panel-header">
+            <h2 class="section-title" id="tasks-title">任务</h2>
+            <span id="task-count" class="history-caption"></span>
+          </header>
+          <p id="tasks-empty" class="empty">还没有任务。以成员身份发布第一个任务。</p>
+          <ol id="tasks" class="task-list" role="list" reversed hidden></ol>
+          <p id="task-feedback" class="feedback" data-tone="neutral" role="status"></p>
+        </section>
+      </div>
+
+      <aside class="panel ledger-panel" aria-labelledby="ledger-title">
+        <div class="ledger-cover">
+          <img src="assets/mutual-aid.webp" alt="">
+          <div>
+            <h2 id="ledger-title">积分账本</h2>
+            <p>来自本地 Vyper 合约的读数</p>
+          </div>
+        </div>
+        <div class="ledger-body">
+          <dl class="balance-list">
+            <div class="balance-row"><dt><b>A</b> 成员</dt><dd id="balance-A">—</dd></div>
+            <div class="balance-row"><dt><b>B</b> 成员</dt><dd id="balance-B">—</dd></div>
+            <div class="balance-row"><dt><b>C</b> 成员</dt><dd id="balance-C">—</dd></div>
+            <div class="balance-row is-outsider"><dt><b>D</b> 非成员</dt><dd id="balance-D">—</dd></div>
+            <div class="balance-row is-total"><dt>托管中</dt><dd id="escrow">—</dd></div>
+            <div class="balance-row is-total"><dt>全部积分</dt><dd id="supply">—</dd></div>
+          </dl>
+          <div class="ledger-foot">
+            <p id="ledger-note">加载合约读数后显示积分。</p>
+            <button class="text-button" type="button" id="refresh" aria-disabled="true"><span aria-hidden="true">⟳</span> 刷新读数</button>
+          </div>
+          <div class="clock">
+            <p id="clock-label">模拟时钟从现在开始。</p>
+            <button class="button" type="button" id="fast-forward" aria-describedby="clock-label" aria-disabled="true">快进 1 天（演示用）</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <details class="panel evidence-panel" id="evidence">
+      <summary><span>查看执行记录与规则测试</span><span id="history-count" class="history-caption"></span></summary>
+      <div class="evidence-body">
+        <section class="history-section" aria-labelledby="history-title">
+          <h2 id="history-title" tabindex="-1">执行记录</h2>
+          <p id="history-empty" class="empty">发布、认领、交付、结算与拒绝结果会显示在这里。</p>
+          <ol id="history" class="history-list" role="list" reversed hidden></ol>
+        </section>
+        <div class="evidence-grid">
+          <section aria-labelledby="test-title">
+            <h2 id="test-title">测试合约规则</h2>
+            <p class="empty" id="test-instructions">以指定身份对某个任务执行操作，观察合约是否放行。</p>
+            <fieldset class="role-control test-account" aria-describedby="test-instructions">
+              <legend>测试身份</legend>
+              <div class="segmented segmented-four">
+                <label><input type="radio" name="test-role" value="A" checked><span><b>A</b> 成员</span></label>
+                <label><input type="radio" name="test-role" value="B"><span><b>B</b> 成员</span></label>
+                <label><input type="radio" name="test-role" value="C"><span><b>C</b> 成员</span></label>
+                <label><input type="radio" name="test-role" value="D"><span><b>D</b> 非成员</span></label>
+              </div>
+            </fieldset>
+            <label class="field test-field" for="test-task">任务
+              <select id="test-task"><option value="">选择任务</option></select>
+            </label>
+            <label class="field test-field" for="test-note">交付说明（仅「尝试交付」使用）
+              <input id="test-note" type="text" autocomplete="off" placeholder="写一句做了什么">
+            </label>
+            <div class="evidence-actions" id="test-actions">
+              <button class="button button-secondary" type="button" data-test="claim">尝试认领</button>
+              <button class="button button-secondary" type="button" data-test="submit">尝试交付</button>
+              <button class="button button-secondary" type="button" data-test="confirm">尝试结算</button>
+              <button class="button button-secondary" type="button" data-test="settle_after_timeout">尝试逾期结算</button>
+              <button class="button button-secondary" type="button" data-test="cancel">尝试取消</button>
+              <button class="button button-secondary" type="button" data-test="abandon">尝试退出</button>
+            </div>
+            <p id="evidence-feedback" class="feedback" data-tone="neutral" role="status"></p>
+          </section>
+          <section aria-labelledby="instance-title" class="instance">
+            <h2 id="instance-title">合约与账户</h2>
+            <dl>
+              <div><dt>合约</dt><dd><code id="contract-address">—</code></dd></div>
+              <div><dt>账户 A</dt><dd><code id="account-a">—</code></dd></div>
+              <div><dt>账户 B</dt><dd><code id="account-b">—</code></dd></div>
+              <div><dt>账户 C</dt><dd><code id="account-c">—</code></dd></div>
+              <div><dt>账户 D</dt><dd><code id="account-d">—</code></dd></div>
+              <div><dt>成员</dt><dd>A、B、C</dd></div>
+            </dl>
+          </section>
+        </div>
+      </div>
+    </details>
+  </main>
+
+  <footer class="site-footer wrap"><span>好奇公社 · 互助任务板</span><span>交付由发布者确认，逾期规则由合约执行，积分仅用于演示。</span></footer>
+</body>
+</html>

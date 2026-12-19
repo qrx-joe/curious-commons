@@ -1,0 +1,249 @@
+/* Task board page. Shared tokens and components come from styles.css. */
+.board-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.52fr) minmax(0, 1fr);
+  gap: clamp(12px, 2vw, 22px);
+  align-items: start;
+}
+.board-main {
+  display: grid;
+  gap: clamp(12px, 2vw, 22px);
+  min-width: 0;
+}
+.board-panel {
+  box-shadow: 0 9px 28px #1b2e2108;
+}
+.board-panel .action-hint {
+  margin-top: 9px;
+}
+.section-title,
+.form-title {
+  font-size: 1.2rem;
+}
+.segmented-four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* Text fields follow the segmented control: same height, radius and focus ring. */
+.field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: .84rem;
+  font-weight: 700;
+}
+.field input,
+.field select {
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid #b9c3b9;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+}
+.field input:focus-visible,
+.field select:focus-visible {
+  border-color: var(--primary);
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.publish-form,
+.publish-actions,
+.task-actions .button,
+.clock .button {
+  margin-top: 0;
+}
+.form-hint {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: .84rem;
+}
+.publish-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8.5em;
+  gap: 10px;
+  margin-top: 14px;
+}
+.publish-actions {
+  margin-top: 12px;
+}
+
+.task-list {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.task-card {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: #fbfbf5;
+}
+.task-card[data-status="3"],
+.task-card[data-status="4"] {
+  background: #f3f3eb;
+}
+.task-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.task-id {
+  color: var(--muted);
+  font: 700 .77rem/1 var(--mono);
+}
+.task-reward {
+  margin-left: auto;
+  color: var(--primary-hover);
+  font-size: .84rem;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+}
+.task-card h3 {
+  margin-top: 9px;
+  font-size: 1.08rem;
+  overflow-wrap: anywhere;
+}
+.task-meta,
+.task-timing {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: .84rem;
+  overflow-wrap: anywhere;
+}
+.task-note {
+  margin-top: 8px;
+  padding: 7px 11px;
+  border-left: 3px solid var(--orange);
+  border-radius: 0 8px 8px 0;
+  background: var(--sand);
+  font-size: .88rem;
+  overflow-wrap: anywhere;
+}
+.task-actions {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.task-actions .button,
+.task-actions .note-field input {
+  min-height: 44px;
+}
+.note-field {
+  display: grid;
+  flex: 1 1 14em;
+  gap: 4px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: .78rem;
+  font-weight: 700;
+}
+
+/* The ledger keeps the dark cover. Rows list each member, then what is held in tasks. */
+.balance-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.balance-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px solid #ffffff33;
+  border-radius: var(--radius-control);
+  background: #ffffff0e;
+}
+.balance-row dt {
+  font-size: .86rem;
+  font-weight: 700;
+}
+.balance-row dd {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 740;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.balance-row dd::after {
+  content: " 分";
+  margin-left: 3px;
+  color: #edf2e9;
+  font-size: .76rem;
+  font-weight: 600;
+}
+.balance-row.is-outsider {
+  border-style: dashed;
+}
+.balance-row.is-outsider dd {
+  color: #c9d3c9;
+}
+.balance-row.is-total dd {
+  color: var(--orange);
+}
+.clock {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #ffffff26;
+}
+.clock p {
+  color: #edf2e9;
+  font-size: .8rem;
+}
+.clock .button {
+  justify-self: start;
+  color: var(--forest);
+  background: #f3d1a6;
+}
+.clock .button:hover:not([aria-disabled="true"]) {
+  background: var(--orange);
+}
+.clock .button:focus-visible {
+  outline-color: var(--orange);
+}
+
+.test-field {
+  margin-top: 10px;
+}
+.publish-form .feedback:empty,
+.board-panel .feedback:empty {
+  margin: 0;
+  padding: 0;
+}
+
+@media (max-width: 740px) {
+  .board-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 480px) {
+  .segmented-four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .publish-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .publish-actions .button {
+    width: 100%;
+  }
+  /* This page has two navigation links. Let them drop to a second line instead of breaking words. */
+  .site-header {
+    flex-wrap: wrap;
+  }
+  .connection,
+  .site-nav a {
+    white-space: nowrap;
+  }
+}
