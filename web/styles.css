@@ -297,7 +297,14 @@ code {
   padding-block: clamp(23px, 4vw, 45px) 0;
 }
 .page-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
   margin-bottom: clamp(17px, 2.8vw, 29px);
+}
+.page-heading p {
+  grid-column: 1 / -1;
 }
 .page-heading h1 {
   font-size: clamp(2rem, 4.3vw, 3.55rem);
@@ -779,6 +786,10 @@ code {
   }
   .page-heading p {
     font-size: .92rem;
+  }
+  .page-heading button {
+    padding-inline: 10px;
+    font-size: .81rem;
   }
   .action-row .button {
     width: 100%;

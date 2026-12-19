@@ -19,6 +19,7 @@ const ledgerNotes = [
 ];
 const zeroAddress = `0x${"0".repeat(40)}`;
 const addressPattern = /^0x[0-9a-f]{40}$/i;
+const sessionPattern = /^[0-9a-f]{32}$/;
 const messages = new Map([
   ["not open", "任务已被认领或结算。"],
   ["self claim", "请求者不能认领自己的任务。"],
@@ -36,6 +37,7 @@ const taskControls = byId("task-controls");
 const taskResult = byId("task-result");
 const resultTitle = byId("result-title");
 const refresh = byId("refresh");
+const restart = byId("restart");
 const progress = [...document.querySelectorAll(".progress li")];
 const buttons = [...document.querySelectorAll("[data-action]")];
 const history = byId("history");
@@ -69,6 +71,7 @@ function isSnapshot(snapshot) {
   const addresses = [snapshot?.contract, snapshot?.claimant, snapshot?.accounts?.A, snapshot?.accounts?.B];
   const balances = [snapshot?.escrow, snapshot?.balances?.A, snapshot?.balances?.B];
   return snapshot && [0, 1, 2].includes(snapshot.status)
+    && typeof snapshot.session === "string" && sessionPattern.test(snapshot.session)
     && addresses.every((address) => typeof address === "string" && addressPattern.test(address))
     && balances.every((value) => Number.isSafeInteger(value) && value >= 0)
     && Array.isArray(snapshot.history) && snapshot.history.every(isResult);
@@ -88,6 +91,7 @@ function updateControls() {
   for (const button of buttons) {
     button.setAttribute("aria-disabled", String(disabled));
   }
+  restart.setAttribute("aria-disabled", String(disabled));
   refresh.setAttribute("aria-disabled", String(busy || location.protocol === "file:"));
 }
 
@@ -114,6 +118,16 @@ function renderHistory(entries) {
   const empty = byId("history-empty");
   empty.textContent = "还没有操作。第一次认领或结算后，这里会显示实际执行结果。";
   empty.hidden = rows.length > 0;
+}
+
+function resetWorkspace() {
+  document.querySelector('input[name="role"][value="B"]').checked = true;
+  document.querySelector('input[name="test-role"][value="A"]').checked = true;
+  const verification = byId("verification");
+  const focusWasInside = verification.contains(document.activeElement);
+  verification.open = false;
+  if (focusWasInside) verification.querySelector("summary").focus();
+  announce("", "neutral", evidenceFeedback);
 }
 
 function render(snapshot) {
@@ -150,36 +164,56 @@ function render(snapshot) {
 }
 
 async function request(action = null, { role, target = feedback, initial = false } = {}) {
-  if (busy || (action && (!connected || !Object.hasOwn(roles, role))) || location.protocol === "file:") return;
+  const restarting = action === "restart";
+  const contractCall = action === "claim" || action === "complete";
+  if (busy || location.protocol === "file:" || (action && !connected)) return;
+  if (contractCall && !Object.hasOwn(roles, role)) return;
 
   busy = true;
   updateControls();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   const options = { cache: "no-store", signal: controller.signal };
+  let url = "/api/state";
+  let pending = "正在读取模拟器…";
   if (action) {
+    url = restarting ? "/api/restart" : "/api/action";
+    pending = restarting ? "正在开启新一轮演示…" : "正在调用本地合约…";
+    // Include the session the user saw, so a stale tab cannot write into a fresh task.
+    const payload = restarting ? { session: state.session } : { role, action, session: state.session };
     options.method = "POST";
     options.headers = { "Content-Type": "application/json" };
-    options.body = JSON.stringify({ role, action });
+    options.body = JSON.stringify(payload);
   }
-  if (!initial) announce(action ? "正在调用本地合约…" : "正在读取模拟器…", "neutral", target);
+  if (!initial) announce(pending, "neutral", target);
+  let focusTask = false;
 
   try {
-    const response = await fetch(action ? "/api/action" : "/api/state", options);
+    const response = await fetch(url, options);
     if (!response.ok && !(action && response.status === 409)) throw new Error("HTTP failure");
     const data = await response.json();
+    const sessionChanged = response.status === 409 && data.error === "session changed";
     const snapshot = action ? data.state : data;
-    if (!isSnapshot(snapshot) || (action && !isResult(data.result))) throw new Error("Malformed response");
+    if (!isSnapshot(snapshot) || (contractCall && !sessionChanged && !isResult(data.result))) {
+      throw new Error("Malformed response");
+    }
 
+    const newSession = state && snapshot.session !== state.session;
+    if (newSession) resetWorkspace();
     render(snapshot);
     connected = true;
     showConnection("本地模拟", "green");
-    if (action && data.result.reason) {
+    if (sessionChanged) {
+      announce("演示会话已更新。已同步当前任务，请重新操作。");
+    } else if (restarting) {
+      announce(`已开启新演示。当前为 B 帮忙者，托管 ${state.escrow} 分。`, "green");
+      focusTask = true;
+    } else if (contractCall && data.result.reason) {
       const reason = data.result.reason;
       const explanation = reason === "not claimed" && state.status === 2
         ? "这笔积分已经结算。" : messages.get(reason);
       announce(`合约拒绝：${explanation} (${reason})`, "error", target);
-    } else if (action) {
+    } else if (contractCall) {
       const result = action === "claim" ? "B 已认领任务。" : `结算完成，B 到账 ${state.balances.B} 分。`;
       announce(action === "complete" && target === feedback ? "" : result, "green", target);
     } else if (!initial) {
@@ -194,6 +228,7 @@ async function request(action = null, { role, target = feedback, initial = false
     clearTimeout(timeout);
     busy = false;
     updateControls();
+    if (focusTask && document.activeElement === restart) primary.focus();
   }
 }
 
@@ -215,6 +250,7 @@ for (const button of buttons) {
   });
 }
 refresh.addEventListener("click", () => request());
+restart.addEventListener("click", () => request("restart"));
 if (location.protocol === "file:") {
   showConnection("离线预览", "warm");
   announce("界面已打开。按 README 启动本地服务后，即可执行合约操作。", "warm");

@@ -17,11 +17,13 @@
 ## 职责与扩展点
 
 1. [`TinyFavors.vy`](../contracts/TinyFavors.vy) 维护任务状态、认领者、托管积分与余额。权限和状态检查都发生在合约内，接口与 T0–T7 对应。
-2. [`serve.py`](../serve.py) 负责模拟地址、请求校验、调用合约及输出状态。锁覆盖单次执行、日志入队和读数快照，避免并发读到半个流程。最近 12 条操作保留在内存中。进程仅绑定 `127.0.0.1`。
+2. [`serve.py`](../serve.py) 负责模拟地址、请求校验、部署合约及输出状态。锁覆盖单次执行、重开、日志入队和读数快照。合约部署成功后切换到新一轮，当前轮最近 12 条操作保留在内存中。进程仅绑定 `127.0.0.1`。
 3. [`web/app.js`](../web/app.js) 处理加载、刷新和反馈。合约拒绝以 HTTP `409` 传回理由与回退后快照。请求超时后手动读取实际状态，写操作不自动重试。
 4. [`web/styles.css`](../web/styles.css) 维护颜色、几何和复用组件。独立的[设计规范 HTML](../web/design.html)展示相同视觉值和控件状态。
 
-`GET /api/state` 返回 `contract`、`accounts`、`status`、`claimant`、`escrow`、`balances` 和 `history`。`POST /api/action` 接受 `role`（`A` 或 `B`）与 `action`（`claim` 或 `complete`），返回最新一次操作的 `result` 和 `state`。`result.reason` 来自回退信息，成功时为 `null`。HTTP 400/403/415 分别覆盖输入、来源和内容类型错误。
+`GET /api/state` 返回 `session`、`contract`、`accounts`、`status`、`claimant`、`escrow`、`balances` 和 `history`。`POST /api/action` 接受 `role`（`A` 或 `B`）与 `action`（`claim` 或 `complete`），返回最新一次操作的 `result` 和 `state`。`result.reason` 来自回退信息，成功时为 `null`。浏览器写操作携带当前 `session`，旧调用脚本仍可省略此字段以操作当前会话。
+
+`POST /api/restart` 接受 `session`，成功后返回含新会话与合约地址的 `state`。两个写入口都拒绝过期会话，返回 HTTP 409、`error: session changed` 和当前状态。HTTP 400/403/415 分别覆盖输入、来源和内容类型错误。
 
 修改视觉时优先改共享 CSS。修改演示动作时检查前端提示、适配响应和浏览器关键路径。要增加多任务或更换存储时，先确定状态模型与验收，再决定接口；当前单机共享会话为演示环境。
 
