@@ -24,7 +24,7 @@ uv run --no-project --python 3.12 --with vyper==0.4.3 --with titanoboa==0.2.8 py
 uv run --no-project --python 3.12 --with vyper==0.4.3 --with titanoboa==0.2.8 python -m unittest discover -s tests -p test_web.py
 ```
 
-如果要复用本次在项目内准备的缓存，PowerShell 下先设置 `UV_CACHE_DIR` 为 `.uv-cache`、`UV_PYTHON_INSTALL_DIR` 为 `.uv-python` 的绝对路径，然后在 `uv run` 后加入 `--offline`。
+如果要复用本次在项目内准备的缓存，PowerShell 下先设置 `UV_CACHE_DIR` 为 `.uv-cache`、`UV_PYTHON_INSTALL_DIR` 为 `.uv-python` 的绝对路径，然后在 `uv run` 后加入 `--offline`。2026-12-19 17:49 在本机按此设置离线实跑 T0–T7，约 11 秒完成。换电脑要先联网预热一次。
 
 ### 浏览器实跑
 
@@ -74,9 +74,47 @@ Remix VM 路径待实跑。
 3. 展开实例，读 `status()`、`claimant()`、`escrow()` 和 `balance_of(B)`。换 B 调用 `claim()`，换回 A 调用 `complete()`。
 4. 保持 A 再调用 `complete()`，记录拒绝并重读 B 余额和托管。若插件在预检阶段提示回退，按预检记录。
 
+## 多任务合约
+
+[`FavorBoard.vy`](contracts/FavorBoard.vy) 在比赛版之后新增，不替换 `TinyFavors.vy`，比赛版页面仍连接后者。部署时给出成员名单、迎新积分、招募时长和确认时长。成员用已有积分发布任务，报酬先从余额扣入托管，任务结束后记给帮忙者或退回发布者。
+
+| 入口 | 规则 |
+| --- | --- |
+| `publish()` | 只有成员可以发布，报酬大于 0 且不超过自己的余额。 |
+| `claim()` | 任务待认领、认领者不是发布者、未过截止时间。 |
+| `submit()` | 帮忙者交付一条非空说明，之后发布者不能再取消。 |
+| `confirm()` | 只有发布者，且任务已交付。 |
+| `settle_after_timeout()` | 交付超过确认时长仍未被确认，帮忙者可以自行结算。 |
+| `cancel()` | 待认领的任务随时可以取消并退回报酬，已认领的要等截止时间。 |
+| `abandon()` | 帮忙者退出已认领的任务，任务回到待认领。 |
+
+每次状态变化都会发出事件。成员名单在部署时固定，最多 50 人，之后不能增减，也没有争议裁决。标题最多 64 字节，约合 21 个汉字；交付说明最多 96 字节，约合 32 个汉字。超长输入在进入函数之前就被拒绝，返回的原因是空的。它只在本机模拟器里验证过，没有部署到公开网络。
+
+在项目根目录运行，依赖与上面的命令相同。
+
+```bash
+uv run --no-project --python 3.12 --with vyper==0.4.3 --with titanoboa==0.2.8 python tests/check_favor_board.py
+```
+
+### 实跑记录
+
+2026-12-19 17:27（北京时间），Vyper `0.4.3`，Titanoboa `0.2.8`。A、B、C 各有 10 分迎新积分，D 不是成员。[`check_favor_board.py`](tests/check_favor_board.py) 在同一实例上依次执行 S0–S17，每一步都重读四个余额，并核对「余额合计 + 托管 = 30」。全程 24 次调用按规则被拒，拒绝后账本不变。下表列出主路径上的步骤，D 全程为 0。
+
+| 步骤 | 实际结果 | A | B | C | 托管 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| S0 · 部署 | 三名成员各得 10 分 | 10 | 10 | 10 | 0 |
+| S2 · A 发布试玩任务，报酬 5 | 5 分从 A 的余额转入托管 | 5 | 10 | 10 | 5 |
+| S6 · B 交付说明 | 任务进入确认阶段，A 不再能取消 | 5 | 10 | 10 | 5 |
+| S8 · A 一直不回应 | 确认时长过后 B 自行结算，到账 5 分 | 5 | 15 | 10 | 0 |
+| S10 · B 用到账的 5 分发布校对任务 | 同一笔积分再次进入托管 | 5 | 10 | 10 | 5 |
+| S11 · C 交付，B 确认 | 同一笔 5 分记给第三名成员 | 5 | 10 | 15 | 0 |
+| S12 · 到截止时间无人认领 | 发布者取回 5 分 | 5 | 10 | 15 | 0 |
+| S13 · B 认领后退出 | 任务回到待认领，5 分仍在托管 | 0 | 10 | 15 | 5 |
+| S15 · C 认领但过期未交付 | C 不能再交付，发布者取回 5 分 | 5 | 10 | 15 | 0 |
+
 ## 演示边界
 
-积分为模拟记账，试玩是否真实发生由请求者判断。如果 A 一直不确认，积分留在托管中。跨成员回报是假设，需要另行验证。这个版本用于单任务、本地演示。[GitHub 对标与两笔互助原型](docs/github-product-benchmark.md)列出参照项目，并用 A、B、C 三个模拟成员演示同一笔 5 分的两次流转；原型只在浏览器内存中运行，不连接合约。
+积分为模拟记账，试玩是否真实发生由请求者判断。如果 A 一直不确认，积分留在托管中。跨成员回报是假设，需要另行验证。这个版本用于单任务、本地演示。[GitHub 对标与两笔互助原型](docs/github-product-benchmark.md)列出参照项目，并用 A、B、C 三个模拟成员演示同一笔 5 分的两次流转；原型只在浏览器内存中运行，不连接合约。多任务、交付、超时和取消的规则写在 [`FavorBoard.vy`](contracts/FavorBoard.vy) 里，只在本机测试中验证，见[多任务合约](#多任务合约)。
 
 产品与验收来源为《好奇公社产品需求文档》《好奇公社技术规范与智能体执行单》和《Vyper 校园 Mini 黑客松｜四川大学站》参赛指南。合约与测试由 Codex 根据项目接口和验收表实现，版本语法参照 [Vyper 0.4.3 文档](https://docs.vyperlang.org/en/v0.4.3/control-structures.html)。
 
@@ -84,6 +122,7 @@ Remix VM 路径待实跑。
 
 - [To do · 本轮检查表](docs/to-do.md)
 - [Next to do · 路演与表单文案](docs/next-to-do.md)
+- [Pitch · 路演脚本与操作方案](docs/pitch.md)
 - [Communicating · AI 协作记录](docs/communicating.md)
 - [Advice · 建议与未确认事项](docs/advice.md)
 - [技术规范 · 选型、职责、接口和素材来源](docs/technical-standards.md)

@@ -11,6 +11,7 @@
 
 - **Open Design（Apache-2.0）**的公开仓库及发布页均可查。参考 Apple 条目的展示区与操作区分层、平静的页面和节制的强调色。项目自有实现，使用本地 CSS。 [Open Design 许可](https://github.com/nexu-io/open-design/blob/main/LICENSE) · [发布记录](https://github.com/nexu-io/open-design/releases) · [Apple 条目](https://github.com/nexu-io/open-design/blob/main/design-systems/apple/DESIGN.md)
 - **TimeOverflow（AGPL-3.0）**是相近的时间银行产品，包含成员服务与账目、角色，以及运营侧功能。参考成员操作与账本可分别查看的结构。本轮采用一次性积分托管，不按耗时计价。 [TimeOverflow 项目](https://github.com/coopdevs/timeoverflow) · [许可证](https://github.com/coopdevs/timeoverflow/blob/master/LICENSE)
+- StandardBounties（MIT）、LexLockerV2（GPL-3.0）、`agent-bounty-escrow`、`CampusBridge` 和 `utopia`（后三个未声明许可证）用于对照交付、验收、到期取回、取消退款、中途退出和争议锁定的流程。只参照流程，没有复用代码，出处与核对时间见 [GitHub 对标](github-product-benchmark.md#按规则对照)。
 - **Karrot**展示了小组如何组织线下志愿活动。其活动与参与条件为后续真实试点的产品参考。 [Karrot 官方项目说明](https://dev.karrot.world/)
 - **Remix 与 Titanoboa**都能复现合约。Remix 网页的 Vyper 编译默认依赖远程服务，本轮以 Titanoboa 支持可脚本化验收和浏览器演示。直接依赖版本固定，传递依赖由 `uv` 解析。 [Remix Vyper 编译文档](https://remix-ide.readthedocs.io/en/latest/vyper.html) · [Titanoboa 执行说明](https://github.com/vyperlang/titanoboa) · [Vyper 0.4.3](https://docs.vyperlang.org/en/v0.4.3/control-structures.html)
 
@@ -20,12 +21,13 @@
 2. [`serve.py`](../serve.py) 负责模拟地址、请求校验、部署合约及输出状态。锁覆盖单次执行、重开、日志入队和读数快照。合约部署成功后切换到新一轮，当前轮最近 12 条操作保留在内存中。进程仅绑定 `127.0.0.1`。
 3. [`web/app.js`](../web/app.js) 处理加载、刷新和反馈。合约拒绝以 HTTP `409` 传回理由与回退后快照。请求超时后手动读取实际状态，写操作不自动重试。
 4. [`web/styles.css`](../web/styles.css) 维护颜色、几何和复用组件。独立的[设计规范 HTML](../web/design.html)展示相同视觉值和控件状态。
+5. [`FavorBoard.vy`](../contracts/FavorBoard.vy) 是比赛版之后新增的多任务合约，比赛版页面不使用它。部署参数为成员名单、迎新积分、招募时长和确认时长。任务按 ID 存储，报酬从发布者余额扣入托管，结算时记给帮忙者，取消时退回。[`check_favor_board.py`](../tests/check_favor_board.py) 在同一实例执行 S0–S17，每步重读全部余额并核对「余额合计 + 托管 = 成员数 × 迎新积分」。
 
 `GET /api/state` 返回 `session`、`contract`、`accounts`、`status`、`claimant`、`escrow`、`balances` 和 `history`。`POST /api/action` 接受 `role`（`A` 或 `B`）与 `action`（`claim` 或 `complete`），返回最新一次操作的 `result` 和 `state`。`result.reason` 来自回退信息，成功时为 `null`。浏览器写操作携带当前 `session`，旧调用脚本仍可省略此字段以操作当前会话。
 
 `POST /api/restart` 接受 `session`，成功后返回含新会话与合约地址的 `state`。两个写入口都拒绝过期会话，返回 HTTP 409、`error: session changed` 和当前状态。HTTP 400/403/415 分别覆盖输入、来源和内容类型错误。
 
-修改视觉时优先改共享 CSS。修改演示动作时检查前端提示、适配响应和浏览器关键路径。要增加多任务或更换存储时，先确定状态模型与验收，再决定接口；当前单机共享会话为演示环境。
+修改视觉时优先改共享 CSS。修改演示动作时检查前端提示、适配响应和浏览器关键路径。多任务的状态模型与验收已在 `FavorBoard.vy` 和 S0–S17 确定。把它接入网页或更换存储时，要先决定接口和会话模型；当前单机共享会话为演示环境。
 
 ## Web 与可访问性
 
