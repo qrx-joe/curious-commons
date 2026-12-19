@@ -20,6 +20,12 @@ uv run --no-project --python 3.12 --with vyper==0.4.3 --with titanoboa==0.2.8 py
 uv run --no-project --python 3.12 --with vyper==0.4.3 --with titanoboa==0.2.8 python -m unittest discover -s tests -p test_web.py
 ```
 
+如果要复用本次在项目内准备的缓存，PowerShell 下先设置 `UV_CACHE_DIR` 为 `.uv-cache`、`UV_PYTHON_INSTALL_DIR` 为 `.uv-python` 的绝对路径，然后在 `uv run` 后加入 `--offline`。
+
+### 浏览器实跑
+
+2026-12-19 在桌面 Chrome 实际点击完成验收，最后一步使用 B 再认领。观察到 A 重复结算被拒绝，账本保持托管 0、B 到账 5，同一实例在重新加载页面后可继续读取。验证键盘操作、断连后刷新、离线打开设计文档、320–1440 px 布局。两个并发的 A 结算请求只成功一次，另一请求返回 `409` 和 `not claimed`。窄屏首屏调整渐变后，抽样覆盖的文字对比度达到对应阈值。
+
 ## 复现核心规则
 
 在项目根目录运行。首次运行需要联网获取 Python 3.12 和依赖。
@@ -61,3 +67,11 @@ Remix VM 路径待实跑。
 积分为模拟记账，试玩是否真实发生由请求者判断。如果 A 一直不确认，积分留在托管中。跨成员回报是假设，需要另行验证。这个版本用于单任务、本地演示。
 
 产品与验收来源为《好奇公社产品需求文档》《好奇公社技术规范与智能体执行单》和《Vyper 校园 Mini 黑客松｜四川大学站》参赛指南。合约与测试由 Codex 根据项目接口和验收表实现，版本语法参照 [Vyper 0.4.3 文档](https://docs.vyperlang.org/en/v0.4.3/control-structures.html)。
+
+## 协作与交接
+
+- [To do · 本轮检查表](docs/to-do.md)
+- [Next to do · 路演与表单文案](docs/next-to-do.md)
+- [Communicating · AI 协作记录](docs/communicating.md)
+- [Advice · 建议与未确认事项](docs/advice.md)
+- [技术规范 · 选型、职责、接口和素材来源](docs/technical-standards.md)
