@@ -1,4 +1,4 @@
-"""Loopback-only browser demo backed by one Titanoboa contract instance."""
+"""Loopback-only browser demos backed by local Titanoboa contract instances."""
 
 import argparse
 import json
@@ -13,12 +13,18 @@ from uuid import uuid4
 import boa
 from boa.contracts.base_evm_contract import BoaError
 
+from board import ERRORS as BOARD_ERRORS
+from board import Board, parse as parse_board
+
 
 ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
 ROLES = ("A", "B")
 ACTIONS = ("claim", "complete")
 SESSION_ID = re.compile(r"[0-9a-f]{32}")
+BOARD_PATHS = ("/api/board/action", "/api/board/restart")
+# Board requests also carry a title or a delivery note.
+BOARD_BODY_MAX = 1024
 REVERT_REASONS = ("not open", "self claim", "only requester", "not claimed")
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -102,6 +108,8 @@ class DemoServer(ThreadingHTTPServer):
         super().__init__((HOST, port), DemoHandler)
         self.authority = f"{HOST}:{self.server_port}"
         self.demo = Demo()
+        # The board has its own environment, so its clock never moves the single-task demo.
+        self.board = Board()
 
 
 class DemoHandler(BaseHTTPRequestHandler):
@@ -129,6 +137,8 @@ class DemoHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "invalid host"})
         elif self.path == "/api/state":
             self._json(200, self.server.demo.read())
+        elif self.path == "/api/board":
+            self._json(200, self.server.board.read())
         elif self.path in STATIC:
             filename, content_type = STATIC[self.path]
             file = ROOT / "web" / filename
@@ -144,7 +154,7 @@ class DemoHandler(BaseHTTPRequestHandler):
         if not self._valid_host() or origin not in (None, f"http://{self.server.authority}"):
             self._json(403, {"error": "invalid origin"})
             return
-        if self.path not in ("/api/action", "/api/restart"):
+        if self.path not in ("/api/action", "/api/restart") + BOARD_PATHS:
             self._json(404, {"error": "not found"})
             return
         if self.headers.get_content_type() != "application/json":
@@ -152,7 +162,8 @@ class DemoHandler(BaseHTTPRequestHandler):
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 256:
+            limit = BOARD_BODY_MAX if self.path in BOARD_PATHS else 256
+            if not 0 < size <= limit:
                 raise ValueError("invalid body length")
             payload = json.loads(self.rfile.read(size))
             if not isinstance(payload, dict):
@@ -161,7 +172,9 @@ class DemoHandler(BaseHTTPRequestHandler):
             if "session" in payload and (not isinstance(session, str) or not SESSION_ID.fullmatch(session)):
                 raise ValueError("invalid session")
             restart = self.path == "/api/restart"
-            if restart:
+            if self.path in BOARD_PATHS:
+                parse_board(self.path, payload)
+            elif restart:
                 if payload.keys() != {"session"}:
                     raise ValueError("expected session")
             else:
@@ -169,14 +182,21 @@ class DemoHandler(BaseHTTPRequestHandler):
                     raise ValueError("invalid fields")
                 if payload["role"] not in ROLES or payload["action"] not in ACTIONS:
                     raise ValueError("unknown role or action")
-        except (ValueError, TimeoutError):
+        except (ValueError, TimeoutError) as error:
+            if self.path in BOARD_PATHS:
+                reason = str(error)
+                detail = reason if reason in BOARD_ERRORS else "invalid board request"
+                self._json(400, {"error": detail})
+                return
             error = "invalid restart request" if self.path == "/api/restart" else "invalid action request"
             self._json(400, {"error": error})
             return
 
         try:
             demo = self.server.demo
-            if restart:
+            if self.path in BOARD_PATHS:
+                response = self.server.board.handle(self.path, payload)
+            elif restart:
                 response = demo.restart(session)
             else:
                 response = demo.execute(payload["role"], payload["action"], session)
