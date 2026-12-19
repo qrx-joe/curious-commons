@@ -2,11 +2,13 @@
 
 import argparse
 import json
+import re
 from collections import deque
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
+from uuid import uuid4
 
 import boa
 from boa.contracts.base_evm_contract import BoaError
@@ -16,6 +18,7 @@ ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
 ROLES = ("A", "B")
 ACTIONS = ("claim", "complete")
+SESSION_ID = re.compile(r"[0-9a-f]{32}")
 REVERT_REASONS = ("not open", "self claim", "only requester", "not claimed")
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -32,14 +35,23 @@ class Demo:
     def __init__(self):
         self.env = boa.env
         self.accounts = {role: self.env.generate_address() for role in ROLES}
-        with self.env.prank(self.accounts["A"]):
-            self.contract = boa.load(str(ROOT / "contracts" / "TinyFavors.vy"))
-        # Serialize state reads, calls and history so browser tabs observe whole operations.
+        # Serialize reads, writes and restarts so tabs observe one complete session.
         self.lock = Lock()
         self.history = deque(maxlen=12)
+        self._start_session()
+
+    def _start_session(self):
+        session = uuid4().hex
+        with self.env.prank(self.accounts["A"]):
+            contract = boa.load(str(ROOT / "contracts" / "TinyFavors.vy"))
+        # Switch the active instance only after deployment succeeds.
+        self.contract = contract
+        self.session = session
+        self.history.clear()
 
     def _snapshot(self):
         return {
+            "session": self.session,
             "contract": str(self.contract.address),
             "accounts": {role: str(address) for role, address in self.accounts.items()},
             "status": self.contract.status(),
@@ -54,8 +66,20 @@ class Demo:
         with self.lock:
             return self._snapshot()
 
-    def execute(self, role, action):
+    def _session_changed(self):
+        return {"error": "session changed", "state": self._snapshot()}
+
+    def restart(self, session):
         with self.lock:
+            if session != self.session:
+                return self._session_changed()
+            self._start_session()
+            return {"state": self._snapshot()}
+
+    def execute(self, role, action, session=None):
+        with self.lock:
+            if session is not None and session != self.session:
+                return self._session_changed()
             operation = {"claim": self.contract.claim, "complete": self.contract.complete}[action]
             reason = None
             try:
@@ -120,7 +144,7 @@ class DemoHandler(BaseHTTPRequestHandler):
         if not self._valid_host() or origin not in (None, f"http://{self.server.authority}"):
             self._json(403, {"error": "invalid origin"})
             return
-        if self.path != "/api/action":
+        if self.path not in ("/api/action", "/api/restart"):
             self._json(404, {"error": "not found"})
             return
         if self.headers.get_content_type() != "application/json":
@@ -131,22 +155,37 @@ class DemoHandler(BaseHTTPRequestHandler):
             if not 0 < size <= 256:
                 raise ValueError("invalid body length")
             payload = json.loads(self.rfile.read(size))
-            if not isinstance(payload, dict) or payload.keys() != {"role", "action"}:
+            if not isinstance(payload, dict):
                 raise ValueError("invalid fields")
-            role, action = payload["role"], payload["action"]
-            if role not in ROLES or action not in ACTIONS:
-                raise ValueError("unknown role or action")
+            session = payload.get("session")
+            if "session" in payload and (not isinstance(session, str) or not SESSION_ID.fullmatch(session)):
+                raise ValueError("invalid session")
+            restart = self.path == "/api/restart"
+            if restart:
+                if payload.keys() != {"session"}:
+                    raise ValueError("expected session")
+            else:
+                if payload.keys() not in ({"role", "action"}, {"role", "action", "session"}):
+                    raise ValueError("invalid fields")
+                if payload["role"] not in ROLES or payload["action"] not in ACTIONS:
+                    raise ValueError("unknown role or action")
         except (ValueError, TimeoutError):
-            self._json(400, {"error": "invalid action request"})
+            error = "invalid restart request" if self.path == "/api/restart" else "invalid action request"
+            self._json(400, {"error": error})
             return
 
         try:
-            response = self.server.demo.execute(role, action)
+            demo = self.server.demo
+            if restart:
+                response = demo.restart(session)
+            else:
+                response = demo.execute(payload["role"], payload["action"], session)
         except Exception as error:
             self.log_error("Simulation error: %s", error)
             self._json(500, {"error": "simulation error"})
             return
-        self._json(409 if response["result"]["reason"] else 200, response)
+        conflict = response.get("error") or response.get("result", {}).get("reason")
+        self._json(409 if conflict else 200, response)
 
 
 if __name__ == "__main__":
