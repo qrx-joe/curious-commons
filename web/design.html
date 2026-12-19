@@ -32,7 +32,7 @@
 
     <section class="panel doc-section" id="visual" aria-labelledby="visual-title">
       <h2 id="visual-title">视觉语言</h2>
-      <p>首屏用深绿和纸雕传达搭把手的情境。操作区换回米白与细边线，状态、身份和积分是最先看到的读数。</p>
+      <p>米白卡片承载当前任务和操作。深绿账本在旁边展示托管和到账的变化，纸雕图只在账本顶部使用。</p>
       <ul class="swatches" aria-label="配色样本">
         <li class="swatch swatch-canvas"><strong>页面</strong><code>#F6F5EF</code></li>
         <li class="swatch swatch-forest"><strong>主视觉</strong><code>#102923</code></li>
@@ -41,8 +41,8 @@
       </ul>
       <dl class="spec-list">
         <div><dt>文字</dt><dd>系统字体优先，中文使用可用的系统中文字体。标题随视口缩放，积分使用等宽数字，地址使用等宽字体。</dd></div>
-        <div><dt>层级</dt><dd>主视觉圆角 30 px，卡片 22 px，常规控件 12 px。边线区隔卡片，身份选中项使用轻阴影。</dd></div>
-        <div><dt>布局</dt><dd>内容区最大 1216 px。760 px 以下任务与账本切换为单列。480 px 以下主图移到文案上方，以渐变托底。</dd></div>
+        <div><dt>层级</dt><dd>卡片圆角 22 px，常规控件 12 px。当前进度用实色步骤编号区分，身份选中项使用白底和细轮廓。</dd></div>
+        <div><dt>布局</dt><dd>内容区最大 1120 px。740 px 及以下任务与账本切换为单列。480 px 及以下主按钮铺满操作区。</dd></div>
         <div><dt>图像</dt><dd>两片层叠纸雕与一枚橙色积分圆片为原创生成视觉。图像用作装饰，合约信息均由 HTML 文本提供。</dd></div>
       </dl>
     </section>
@@ -73,7 +73,7 @@
         </div>
       </div>
       <dl class="spec-list">
-        <div><dt>主次按钮</dt><dd>深绿实底引导当前操作。次级操作使用描边，同时保留用于验证拒绝的入口。触控操作至少 44 px 高。</dd></div>
+        <div><dt>主次按钮</dt><dd>主区只有一个下一步按钮，随模拟身份和任务阶段变换。尝试认领、尝试结算及原始记录放在「查看验证与执行记录」中。主按钮至少 48 px 高。</dd></div>
         <div><dt>加载与断连</dt><dd>操作期间标记 <code>aria-disabled</code> 并拦截重复请求。网络异常时提示读数可能过期，恢复前仅开放手动刷新。</dd></div>
         <div><dt>动效</dt><dd>颜色过渡 150 ms。系统打开减少动态效果时取消过渡。</dd></div>
       </dl>
@@ -87,8 +87,9 @@
         <tbody>
           <tr><th scope="row">打开工作台</th><td><code>GET /api/state</code> 读取阶段、认领者、托管、余额与执行记录。</td></tr>
           <tr><th scope="row">B 认领</th><td><code>POST /api/action</code> 调用 <code>claim()</code>。进度变为「已认领」，托管 5，B 为 0。</td></tr>
-          <tr><th scope="row">切换为 A 并确认</th><td>同一地址上的 <code>complete()</code> 成功。进度变为「已结算」，托管 0，B 为 5。</td></tr>
-          <tr><th scope="row">A 再确认</th><td>合约回退 <code>not claimed</code>。HTTP 409 携带回退后读数，账本仍为 0 和 5，日志追加实际拒绝。</td></tr>
+          <tr><th scope="row">切换到 A 请求者</th><td>选中 A 并更新主按钮。身份切换只更新浏览器选择。</td></tr>
+          <tr><th scope="row">以 A 确认并结算</th><td>同一地址上的 <code>complete()</code> 成功。进度变为「已结算」，托管 0，B 为 5。</td></tr>
+          <tr><th scope="row">验证重复结算</th><td>合约回退 <code>not claimed</code>。HTTP 409 携带回退后读数，账本仍为 0 和 5，日志追加实际拒绝。</td></tr>
           <tr><th scope="row">连接中断</th><td>暂留上次读数。刷新后重新读取实际状态，写请求不自动重发。</td></tr>
         </tbody>
       </table>

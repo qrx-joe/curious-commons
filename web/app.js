@@ -1,6 +1,21 @@
 "use strict";
 
 const stages = ["待认领", "已认领", "已结算"];
+const roles = { A: "A 请求者", B: "B 帮忙者" };
+const nextSteps = [
+  {
+    role: "B", action: "claim", label: "以 B 认领任务",
+    hint: "认领后，只有 A 可以确认并结算。", ledger: "A 确认后，托管积分转给 B。",
+  },
+  {
+    role: "A", action: "complete", label: "以 A 确认并结算",
+    hint: "模拟试玩已经完成。确认后积分立即到账。", ledger: "B 已认领，正在等待 A 确认。",
+  },
+  {
+    role: "A", action: "complete", label: "验证重复结算",
+    hint: "再试一次，查看合约是否拒绝重复结算。", ledger: "结算完成。积分已从托管转给 B。",
+  },
+];
 const zeroAddress = `0x${"0".repeat(40)}`;
 const addressPattern = /^0x[0-9a-f]{40}$/i;
 const messages = new Map([
@@ -14,6 +29,8 @@ const byId = (id) => document.getElementById(id);
 const taskStatus = byId("task-status");
 const connection = byId("connection");
 const feedback = byId("feedback");
+const evidenceFeedback = byId("evidence-feedback");
+const primary = byId("primary-action");
 const refresh = byId("refresh");
 const progress = [...document.querySelectorAll(".progress li")];
 const buttons = [...document.querySelectorAll("[data-action]")];
@@ -28,13 +45,13 @@ function currentRole() {
 }
 
 function showConnection(label, tone) {
-  connection.lastChild.textContent = ` ${label}`;
+  byId("connection-label").textContent = label;
   connection.dataset.tone = tone;
 }
 
-function announce(message, tone = "neutral") {
-  feedback.dataset.tone = tone;
-  feedback.textContent = message;
+function announce(message, tone = "neutral", target = feedback) {
+  target.dataset.tone = tone;
+  target.textContent = message;
 }
 
 function isResult(result) {
@@ -56,29 +73,23 @@ function isSnapshot(snapshot) {
 function updateControls() {
   const role = currentRole();
   const disabled = busy || !connected;
-  let primary = null;
+  const next = connected ? nextSteps[state.status] : null;
+  let label = "等待连接";
   let hint = "连接模拟器后即可操作。";
-
-  // The highlighting guides the demo. Both actions still reach the contract.
-  if (connected && state.status === 0) {
-    primary = role === "B" ? "claim" : null;
-    hint = role === "B" ? "先以 B 认领任务，再切换为 A 进行结算。" : "切换为 B 认领，或保留 A 试一次会被拒绝的操作。";
-  } else if (connected && state.status === 1) {
-    primary = role === "A" ? "complete" : null;
-    hint = role === "A" ? "确认帮忙完成，合约会把 5 分记给 B。" : "切换为 A 确认，或用 B 试一次权限检查。";
-  } else if (connected) {
-    primary = role === "A" ? "complete" : "claim";
-    hint = role === "A" ? "可再次确认，检查重复结算是否被拒。" : "可再次认领，检查已结算任务是否被拒。";
+  if (next) {
+    const needsSwitch = role !== next.role;
+    label = needsSwitch ? `切换到 ${roles[next.role]}` : next.label;
+    hint = needsSwitch ? `下一步由 ${roles[next.role]} 操作。` : next.hint;
   }
 
+  byId("primary-label").textContent = busy ? "正在处理…" : label;
+  byId("action-hint").textContent = hint;
+  byId("test-role").textContent = `当前身份为 ${roles[role]}。使用下面的入口验证合约规则。`;
+  primary.setAttribute("aria-disabled", String(disabled));
   for (const button of buttons) {
-    const active = button.dataset.action === primary;
-    button.classList.toggle("button-primary", active);
-    button.classList.toggle("button-secondary", !active);
     button.setAttribute("aria-disabled", String(disabled));
   }
   refresh.setAttribute("aria-disabled", String(busy || location.protocol === "file:"));
-  byId("action-hint").textContent = hint;
 }
 
 function renderHistory(entries) {
@@ -100,6 +111,7 @@ function renderHistory(entries) {
 
   history.replaceChildren(...rows);
   history.hidden = rows.length === 0;
+  byId("history-count").textContent = rows.length ? `${rows.length} 条操作` : "";
   const empty = byId("history-empty");
   empty.textContent = "还没有操作。第一次认领或结算后，这里会显示实际执行结果。";
   empty.hidden = rows.length > 0;
@@ -121,13 +133,14 @@ function render(snapshot) {
   byId("escrow").textContent = state.escrow;
   byId("balance-a").textContent = `${state.balances.A} 分`;
   byId("balance-b").textContent = state.balances.B;
+  byId("ledger-note").textContent = nextSteps[state.status].ledger;
   byId("contract-address").textContent = state.contract;
   byId("account-a").textContent = state.accounts.A;
   byId("account-b").textContent = state.accounts.B;
   renderHistory(state.history);
 }
 
-async function request(action = null) {
+async function request(action = null, { target = feedback, initial = false } = {}) {
   if (busy || (action && !connected) || location.protocol === "file:") return;
 
   busy = true;
@@ -140,7 +153,7 @@ async function request(action = null) {
     options.headers = { "Content-Type": "application/json" };
     options.body = JSON.stringify({ role: currentRole(), action });
   }
-  announce(action ? "正在调用本地合约…" : "正在读取模拟器…");
+  if (!initial) announce(action ? "正在调用本地合约…" : "正在读取模拟器…", "neutral", target);
 
   try {
     const response = await fetch(action ? "/api/action" : "/api/state", options);
@@ -151,21 +164,23 @@ async function request(action = null) {
 
     render(snapshot);
     connected = true;
-    showConnection("本地模拟运行中", "green");
+    showConnection("本地模拟", "green");
     if (action && data.result.reason) {
       const reason = data.result.reason;
-      announce(`合约拒绝：${messages.get(reason)} (${reason})`, "error");
+      const explanation = reason === "not claimed" && state.status === 2
+        ? "这笔积分已经结算。" : messages.get(reason);
+      announce(`合约拒绝：${explanation} (${reason})`, "error", target);
     } else if (action) {
-      const result = action === "claim" ? "已认领任务" : "已完成结算";
-      announce(`${data.result.role} ${result}。托管 ${state.escrow} 分，B 已到账 ${state.balances.B} 分。`, "green");
-    } else {
-      announce(`已同步最新读数。${stages[state.status]}，托管 ${state.escrow} 分，B 已到账 ${state.balances.B} 分。`);
+      const result = action === "claim" ? "B 已认领任务。" : `结算完成，B 到账 ${state.balances.B} 分。`;
+      announce(result, "green", target);
+    } else if (!initial) {
+      announce(`账本已刷新。托管 ${state.escrow} 分，B 到账 ${state.balances.B} 分。`, "neutral", target);
     }
   } catch {
     // A request can time out after execution. A manual read reconciles it safely.
     connected = false;
     showConnection(state ? "读数可能过期" : "连接失败", "error");
-    announce(action ? "未收到执行结果。请刷新读数，确认实际状态后再操作。" : "无法读取模拟器。确认本地服务运行后，点击刷新读数。", "error");
+    announce(action ? "未收到执行结果。请刷新读数，确认实际状态后再操作。" : "无法读取模拟器。确认本地服务运行后，点击刷新读数。", "error", target);
   } finally {
     clearTimeout(timeout);
     busy = false;
@@ -174,8 +189,20 @@ async function request(action = null) {
 }
 
 document.querySelector(".role-control").addEventListener("change", updateControls);
+primary.addEventListener("click", () => {
+  if (!connected || busy) return;
+  const next = nextSteps[state.status];
+  if (currentRole() !== next.role) {
+    // A role change is never a write. The new button label requires a separate click.
+    document.querySelector(`input[name="role"][value="${next.role}"]`).checked = true;
+    updateControls();
+    announce(`已切换到 ${roles[next.role]}。`);
+    return;
+  }
+  request(next.action);
+});
 for (const button of buttons) {
-  button.addEventListener("click", () => request(button.dataset.action));
+  button.addEventListener("click", () => request(button.dataset.action, { target: evidenceFeedback }));
 }
 refresh.addEventListener("click", () => request());
 if (location.protocol === "file:") {
@@ -183,5 +210,5 @@ if (location.protocol === "file:") {
   announce("界面已打开。按 README 启动本地服务后，即可执行合约操作。", "warm");
   updateControls();
 } else {
-  request();
+  request(null, { initial: true });
 }
