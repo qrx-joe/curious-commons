@@ -38,22 +38,34 @@
         <p class="task-description">试玩约 10 分钟，告诉发布任务的人哪里卡住了。</p>
 
         <ol class="progress" role="list" aria-label="互助进度">
-          <li><span aria-hidden="true">1</span> B 认领</li>
-          <li><span aria-hidden="true">2</span> A 确认</li>
-          <li><span aria-hidden="true">3</span> B 到账</li>
+          <li><span aria-hidden="true">1</span> 待认领</li>
+          <li><span aria-hidden="true">2</span> 待确认</li>
+          <li><span aria-hidden="true">3</span> 已结算</li>
         </ol>
 
-        <fieldset class="role-control">
-          <legend>选择模拟身份</legend>
-          <div class="segmented">
-            <label><input type="radio" name="role" value="A"><span><b>A</b> 请求者</span></label>
-            <label><input type="radio" name="role" value="B" checked><span><b>B</b> 帮忙者</span></label>
-          </div>
-        </fieldset>
-        <div class="action-row">
-          <button class="button button-primary" id="primary-action" type="button" aria-describedby="action-hint" aria-disabled="true"><span id="primary-label">等待连接</span><span aria-hidden="true">→</span></button>
+        <div id="task-controls">
+          <fieldset class="role-control" id="task-role">
+            <legend>当前操作身份</legend>
+            <div class="segmented">
+              <label><input type="radio" name="role" value="A"><span><b>A</b> 请求者</span></label>
+              <label><input type="radio" name="role" value="B" checked><span><b>B</b> 帮忙者</span></label>
+            </div>
+          </fieldset>
           <p class="action-hint" id="action-hint">等待模拟器读数后即可操作。</p>
+          <div class="action-row">
+            <button class="button button-primary" id="primary-action" type="button" aria-describedby="action-hint" aria-disabled="true"><span id="primary-label">等待连接</span><span aria-hidden="true">→</span></button>
+          </div>
         </div>
+        <section id="task-result" class="task-result" aria-labelledby="result-title" hidden>
+          <div class="result-copy">
+            <span class="result-icon" aria-hidden="true">✓</span>
+            <div>
+              <h3 id="result-title" tabindex="-1" aria-describedby="result-detail">这次互助已完成</h3>
+              <p id="result-detail"></p>
+            </div>
+          </div>
+          <button id="view-history" class="button button-secondary" type="button" aria-controls="verification">查看执行记录</button>
+        </section>
         <p id="feedback" class="feedback" data-tone="neutral" role="status"></p>
         <noscript><p class="feedback">请启用 JavaScript 连接本地模拟器。</p></noscript>
       </article>
@@ -86,13 +98,25 @@
     <details class="panel evidence-panel" id="verification">
       <summary><span>查看验证与执行记录</span><span id="history-count" class="history-caption"></span></summary>
       <div class="evidence-body">
+        <section class="history-section" aria-labelledby="history-title">
+          <h2 id="history-title" tabindex="-1">执行记录</h2>
+          <p id="history-empty" class="empty">认领、结算与拒绝结果会显示在这里。</p>
+          <ol id="history" class="history-list" role="list" reversed hidden></ol>
+        </section>
         <div class="evidence-grid">
           <section aria-labelledby="test-title">
-            <h2 id="test-title">试一次合约调用</h2>
-            <p class="empty" id="test-role">用工作台选中的身份操作，结果由合约决定。</p>
+            <h2 id="test-title">测试合约规则</h2>
+            <p class="empty" id="test-note">以下操作会调用当前合约，可用于观察拒绝原因。</p>
+            <fieldset class="role-control test-account">
+              <legend>测试账号</legend>
+              <div class="segmented">
+                <label><input type="radio" name="test-role" value="A" checked><span><b>A</b> 请求者</span></label>
+                <label><input type="radio" name="test-role" value="B"><span><b>B</b> 帮忙者</span></label>
+              </div>
+            </fieldset>
             <div class="evidence-actions">
-              <button class="button button-secondary" type="button" data-action="claim" aria-describedby="test-role" aria-disabled="true">尝试认领</button>
-              <button class="button button-secondary" type="button" data-action="complete" aria-describedby="test-role" aria-disabled="true">尝试结算</button>
+              <button class="button button-secondary" type="button" data-action="claim" aria-describedby="test-note" aria-disabled="true">尝试认领</button>
+              <button class="button button-secondary" type="button" data-action="complete" aria-describedby="test-note" aria-disabled="true">尝试结算</button>
             </div>
             <p id="evidence-feedback" class="feedback" data-tone="neutral" role="status"></p>
           </section>
@@ -107,11 +131,6 @@
             </dl>
           </section>
         </div>
-        <section class="history-section" aria-labelledby="history-title">
-          <h2 id="history-title">执行记录</h2>
-          <p id="history-empty" class="empty">认领、结算与拒绝结果会显示在这里。</p>
-          <ol id="history" class="history-list" role="list" reversed hidden></ol>
-        </section>
       </div>
     </details>
   </main>

@@ -424,20 +424,59 @@ code {
 }
 
 .action-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 13px;
-  margin-top: 15px;
+  margin-top: 10px;
 }
 .action-row .button {
   min-height: 48px;
   justify-content: space-between;
-  flex: 0 0 auto;
+}
+.action-row .button[aria-disabled="true"] {
+  opacity: 1;
+  border-color: var(--line);
+  color: var(--muted);
+  background: #eeefe8;
 }
 .action-hint {
-  flex: 1 1 13em;
+  margin-top: 7px;
   font-size: .83rem;
+}
+.action-hint[data-role-needed] {
+  color: var(--warning-ink);
+  font-weight: 650;
+}
+.task-result {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: clamp(12px, 2vw, 20px);
+  border: 1px solid #cadcd0;
+  border-radius: var(--radius-control);
+  background: var(--green-wash);
+  color: var(--primary-hover);
+}
+.result-copy {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.result-copy h3 {
+  font-size: 1rem;
+}
+.result-copy p {
+  margin-top: 2px;
+  font-size: .85rem;
+}
+.result-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: white;
+  font-weight: 750;
 }
 .feedback {
   margin-top: 12px;
@@ -610,6 +649,8 @@ code {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
   gap: 14px 25px;
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
 }
 .evidence-body h2 {
   font-size: 1rem;
@@ -619,6 +660,9 @@ code {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+  margin-top: 9px;
+}
+.test-account {
   margin-top: 9px;
 }
 .instance dl {
@@ -642,9 +686,7 @@ code {
   font-size: .77rem;
 }
 .history-section {
-  margin-top: 15px;
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
+  padding-bottom: 15px;
 }
 .history-list {
   margin: 3px 0 0;
@@ -739,7 +781,7 @@ code {
     font-size: .92rem;
   }
   .action-row .button {
-    flex: 1 0 100%;
+    width: 100%;
   }
   .history-list li {
     grid-template-columns: max-content minmax(0, 1fr);

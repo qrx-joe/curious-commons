@@ -1,20 +1,21 @@
 "use strict";
 
-const stages = ["待认领", "已认领", "已结算"];
+const stages = ["待认领", "待确认", "已结算"];
 const roles = { A: "A 请求者", B: "B 帮忙者" };
-const nextSteps = [
+const taskActions = [
   {
-    role: "B", action: "claim", label: "以 B 认领任务",
-    hint: "认领后，只有 A 可以确认并结算。", ledger: "A 确认后，托管积分转给 B。",
+    role: "B", action: "claim", label: "认领任务",
+    hint: "认领后，由请求者 A 确认试玩结果。",
   },
   {
-    role: "A", action: "complete", label: "以 A 确认并结算",
-    hint: "模拟试玩已经完成。确认后积分立即到账。", ledger: "B 已认领，正在等待 A 确认。",
+    role: "A", action: "complete", label: "确认完成并结算",
+    hint: "确认试玩结束后，托管积分会转给 B。",
   },
-  {
-    role: "A", action: "complete", label: "验证重复结算",
-    hint: "再试一次，查看合约是否拒绝重复结算。", ledger: "结算完成。积分已从托管转给 B。",
-  },
+];
+const ledgerNotes = [
+  "A 确认后，托管积分转给 B。",
+  "B 已认领，正在等待 A 确认。",
+  "结算完成。积分已从托管转给 B。",
 ];
 const zeroAddress = `0x${"0".repeat(40)}`;
 const addressPattern = /^0x[0-9a-f]{40}$/i;
@@ -31,6 +32,9 @@ const connection = byId("connection");
 const feedback = byId("feedback");
 const evidenceFeedback = byId("evidence-feedback");
 const primary = byId("primary-action");
+const taskControls = byId("task-controls");
+const taskResult = byId("task-result");
+const resultTitle = byId("result-title");
 const refresh = byId("refresh");
 const progress = [...document.querySelectorAll(".progress li")];
 const buttons = [...document.querySelectorAll("[data-action]")];
@@ -40,8 +44,8 @@ let state = null;
 let connected = false;
 let busy = false;
 
-function currentRole() {
-  return document.querySelector('input[name="role"]:checked').value;
+function selectedRole(group) {
+  return document.querySelector(`input[name="${group}"]:checked`).value;
 }
 
 function showConnection(label, tone) {
@@ -71,21 +75,16 @@ function isSnapshot(snapshot) {
 }
 
 function updateControls() {
-  const role = currentRole();
   const disabled = busy || !connected;
-  const next = connected ? nextSteps[state.status] : null;
-  let label = "等待连接";
-  let hint = "连接模拟器后即可操作。";
-  if (next) {
-    const needsSwitch = role !== next.role;
-    label = needsSwitch ? `切换到 ${roles[next.role]}` : next.label;
-    hint = needsSwitch ? `下一步由 ${roles[next.role]} 操作。` : next.hint;
-  }
+  const next = state && taskActions[state.status];
+  const wrongRole = next && selectedRole("role") !== next.role;
+  let hint = state ? "请先刷新读数，再继续操作。" : "连接模拟器后即可操作。";
+  if (connected && next) hint = wrongRole ? `请先选择 ${roles[next.role]}。` : next.hint;
 
-  byId("primary-label").textContent = busy ? "正在处理…" : label;
+  byId("primary-label").textContent = next ? next.label : "等待连接";
   byId("action-hint").textContent = hint;
-  byId("test-role").textContent = `当前身份为 ${roles[role]}。使用下面的入口验证合约规则。`;
-  primary.setAttribute("aria-disabled", String(disabled));
+  byId("action-hint").toggleAttribute("data-role-needed", Boolean(wrongRole && connected));
+  primary.setAttribute("aria-disabled", String(disabled || !next || wrongRole));
   for (const button of buttons) {
     button.setAttribute("aria-disabled", String(disabled));
   }
@@ -118,7 +117,16 @@ function renderHistory(entries) {
 }
 
 function render(snapshot) {
+  const wasSettled = state?.status === 2;
   state = snapshot;
+  const settled = state.status === 2;
+  const moveFocus = settled && taskControls.contains(document.activeElement);
+  taskControls.hidden = settled;
+  taskResult.hidden = !settled;
+  if (settled) {
+    byId("result-detail").textContent = `B 帮忙者已到账 ${state.balances.B} 分。`;
+    if (!wasSettled) announce("");
+  }
   taskStatus.textContent = stages[state.status];
   taskStatus.dataset.tone = state.status === 0 ? "warm" : "green";
   progress.forEach((step, position) => {
@@ -133,15 +141,16 @@ function render(snapshot) {
   byId("escrow").textContent = state.escrow;
   byId("balance-a").textContent = `${state.balances.A} 分`;
   byId("balance-b").textContent = state.balances.B;
-  byId("ledger-note").textContent = nextSteps[state.status].ledger;
+  byId("ledger-note").textContent = ledgerNotes[state.status];
   byId("contract-address").textContent = state.contract;
   byId("account-a").textContent = state.accounts.A;
   byId("account-b").textContent = state.accounts.B;
   renderHistory(state.history);
+  if (moveFocus) resultTitle.focus();
 }
 
-async function request(action = null, { target = feedback, initial = false } = {}) {
-  if (busy || (action && !connected) || location.protocol === "file:") return;
+async function request(action = null, { role, target = feedback, initial = false } = {}) {
+  if (busy || (action && (!connected || !Object.hasOwn(roles, role))) || location.protocol === "file:") return;
 
   busy = true;
   updateControls();
@@ -151,7 +160,7 @@ async function request(action = null, { target = feedback, initial = false } = {
   if (action) {
     options.method = "POST";
     options.headers = { "Content-Type": "application/json" };
-    options.body = JSON.stringify({ role: currentRole(), action });
+    options.body = JSON.stringify({ role, action });
   }
   if (!initial) announce(action ? "正在调用本地合约…" : "正在读取模拟器…", "neutral", target);
 
@@ -172,7 +181,7 @@ async function request(action = null, { target = feedback, initial = false } = {
       announce(`合约拒绝：${explanation} (${reason})`, "error", target);
     } else if (action) {
       const result = action === "claim" ? "B 已认领任务。" : `结算完成，B 到账 ${state.balances.B} 分。`;
-      announce(result, "green", target);
+      announce(action === "complete" && target === feedback ? "" : result, "green", target);
     } else if (!initial) {
       announce(`账本已刷新。托管 ${state.escrow} 分，B 到账 ${state.balances.B} 分。`, "neutral", target);
     }
@@ -188,21 +197,22 @@ async function request(action = null, { target = feedback, initial = false } = {
   }
 }
 
-document.querySelector(".role-control").addEventListener("change", updateControls);
+byId("task-role").addEventListener("change", updateControls);
 primary.addEventListener("click", () => {
-  if (!connected || busy) return;
-  const next = nextSteps[state.status];
-  if (currentRole() !== next.role) {
-    // A role change is never a write. The new button label requires a separate click.
-    document.querySelector(`input[name="role"][value="${next.role}"]`).checked = true;
-    updateControls();
-    announce(`已切换到 ${roles[next.role]}。`);
-    return;
-  }
-  request(next.action);
+  const next = state && taskActions[state.status];
+  const role = selectedRole("role");
+  // The task button never changes roles. The contract still checks each write.
+  if (!next || role !== next.role) return;
+  request(next.action, { role });
+});
+byId("view-history").addEventListener("click", () => {
+  byId("verification").open = true;
+  byId("history-title").focus();
 });
 for (const button of buttons) {
-  button.addEventListener("click", () => request(button.dataset.action, { target: evidenceFeedback }));
+  button.addEventListener("click", () => {
+    request(button.dataset.action, { role: selectedRole("test-role"), target: evidenceFeedback });
+  });
 }
 refresh.addEventListener("click", () => request());
 if (location.protocol === "file:") {

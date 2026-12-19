@@ -73,7 +73,8 @@
         </div>
       </div>
       <dl class="spec-list">
-        <div><dt>主次按钮</dt><dd>主区只有一个下一步按钮，随模拟身份和任务阶段变换。尝试认领、尝试结算及原始记录放在「查看验证与执行记录」中。主按钮至少 48 px 高。</dd></div>
+        <div><dt>身份和任务操作</dt><dd>身份只通过单选控件切换。每个任务阶段使用固定的动作名称；身份不匹配时，按钮暂不可用，相邻说明写明该选择谁。</dd></div>
+        <div><dt>完成与验证</dt><dd>结算完成后展示 B 的实际到账积分，提供只读的执行记录入口。拒绝测试和独立测试账号位于「查看验证与执行记录」中。</dd></div>
         <div><dt>加载与断连</dt><dd>操作期间标记 <code>aria-disabled</code> 并拦截重复请求。网络异常时提示读数可能过期，恢复前仅开放手动刷新。</dd></div>
         <div><dt>动效</dt><dd>颜色过渡 150 ms。系统打开减少动态效果时取消过渡。</dd></div>
       </dl>
@@ -81,15 +82,15 @@
 
     <section class="panel doc-section" id="interaction" aria-labelledby="interaction-title">
       <h2 id="interaction-title">交互与实现</h2>
-      <p>原生 HTML 提供语义，CSS 自定义属性共享设计值，原生 JavaScript 处理读数和事件。页面默认选择 B，方便直接认领。</p>
+      <p>原生 HTML 提供语义，CSS 自定义属性共享设计值，原生 JavaScript 处理读数和事件。任务默认选择 B，验证区默认选择 A，两处选择各自适用。</p>
       <table class="interaction-table">
         <thead><tr><th scope="col">演示操作</th><th scope="col">页面与合约结果</th></tr></thead>
         <tbody>
           <tr><th scope="row">打开工作台</th><td><code>GET /api/state</code> 读取阶段、认领者、托管、余额与执行记录。</td></tr>
-          <tr><th scope="row">B 认领</th><td><code>POST /api/action</code> 调用 <code>claim()</code>。进度变为「已认领」，托管 5，B 为 0。</td></tr>
-          <tr><th scope="row">切换到 A 请求者</th><td>选中 A 并更新主按钮。身份切换只更新浏览器选择。</td></tr>
-          <tr><th scope="row">以 A 确认并结算</th><td>同一地址上的 <code>complete()</code> 成功。进度变为「已结算」，托管 0，B 为 5。</td></tr>
-          <tr><th scope="row">验证重复结算</th><td>合约回退 <code>not claimed</code>。HTTP 409 携带回退后读数，账本仍为 0 和 5，日志追加实际拒绝。</td></tr>
+          <tr><th scope="row">B 认领任务</th><td><code>POST /api/action</code> 调用 <code>claim()</code>。进度变为「待确认」，托管 5，B 为 0。</td></tr>
+          <tr><th scope="row">选择 A 请求者</th><td>只更新当前身份和结算按钮的可用状态。</td></tr>
+          <tr><th scope="row">确认完成并结算</th><td>同一地址上的 <code>complete()</code> 成功。任务操作区显示到账结果和「查看执行记录」，焦点跟随到完成提示。</td></tr>
+          <tr><th scope="row">验证重复结算</th><td>在验证区选择测试账号 A，再点「尝试结算」。合约回退 <code>not claimed</code>，HTTP 409 携带回退后读数，日志追加实际拒绝。</td></tr>
           <tr><th scope="row">连接中断</th><td>暂留上次读数。刷新后重新读取实际状态，写请求不自动重发。</td></tr>
         </tbody>
       </table>
@@ -101,7 +102,7 @@
       <ul class="reference-list">
         <li>首屏与操作区的明暗分层、少量强调色和低装饰控件。 <a href="https://github.com/nexu-io/open-design/blob/main/design-systems/apple/DESIGN.md">Open Design 的 Apple 设计参考</a></li>
         <li>清晰的操作名称、选择与主次关系。 <a href="https://developer.apple.com/design/human-interface-guidelines/buttons">Apple HIG 按钮指南</a> · <a href="https://developer.apple.com/design/human-interface-guidelines/segmented-controls">分段控件指南</a></li>
-        <li>可见键盘焦点、文字对比、操作反馈与触控尺寸。 <a href="https://www.w3.org/TR/WCAG22/">WCAG 2.2</a></li>
+        <li>身份选择的明示说明、可见焦点和操作结果反馈。 <a href="https://www.w3.org/WAI/WCAG22/Understanding/labels-or-instructions.html">WCAG 2.2 标签或说明</a> · <a href="https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html">状态消息</a></li>
       </ul>
     </section>
   </main>
