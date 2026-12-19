@@ -2,6 +2,24 @@
 
 好奇公社让同一个社区的人互相搭把手。川大 Vyper Mini 黑客松演示一个例子：A 请人用手机试玩网页 10 分钟，B 认领，A 确认后 B 收到 5 个演示积分。
 
+## 打开网页演示
+
+在项目根目录启动本地服务，然后访问 [http://127.0.0.1:8000/](http://127.0.0.1:8000/)。
+
+```bash
+uv run --no-project --python 3.12 --with vyper==0.4.3 --with titanoboa==0.2.8 python serve.py
+```
+
+以 B 认领任务 → 切换为 A，确认并结算 → 保持 A 再确认一次。在「执行记录」核对实际拒绝原因，账本应显示托管 0、B 到账 5。展开账本地址可以核对全程使用同一个合约实例。结束服务并重新运行命令会部署一个新实例，开始新一轮演示。端口被占用时可传 `--port 8001`，按终端给出的地址访问。
+
+[`web/design.html`](web/design.html) 双击即可打开设计规范。双击 [`web/index.html`](web/index.html) 也可离线预览界面，执行合约操作需要上面的本地服务。浏览器使用原生 HTML、CSS 和 JavaScript，静态资源随项目提供。
+
+复查网页服务的输入校验与双请求结算行为：
+
+```bash
+uv run --no-project --python 3.12 --with vyper==0.4.3 --with titanoboa==0.2.8 python -m unittest discover -s tests -p test_web.py
+```
+
 ## 复现核心规则
 
 在项目根目录运行。首次运行需要联网获取 Python 3.12 和依赖。

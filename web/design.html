@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5ef">
+  <title>设计规范 · 好奇公社</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="design.css">
+</head>
+<body>
+  <a class="skip-link" href="#visual">跳到规范正文</a>
+  <header class="site-header wrap">
+    <a class="brand" href="index.html" aria-label="好奇公社首页">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span><strong>好奇公社</strong><small>CURIOUS COMMONS</small></span>
+    </a>
+    <nav class="site-nav" aria-label="主导航">
+      <a href="index.html#demo">互助任务</a>
+      <a href="design.html" aria-current="page">设计规范</a>
+    </nav>
+  </header>
+
+  <main class="wrap doc">
+    <header class="doc-intro">
+      <h1>前端设计规范</h1>
+      <p>好奇公社比赛版的视觉、组件状态和合约交互。此规范可直接在浏览器打开。</p>
+      <nav class="doc-nav" aria-label="本页目录">
+        <a href="#visual">视觉</a><a href="#components">组件</a><a href="#interaction">交互</a><a href="#references">参考</a>
+      </nav>
+    </header>
+
+    <section class="panel doc-section" id="visual" aria-labelledby="visual-title">
+      <h2 id="visual-title">视觉语言</h2>
+      <p>首屏用深绿和纸雕传达搭把手的情境。操作区换回米白与细边线，状态、身份和积分是最先看到的读数。</p>
+      <ul class="swatches" aria-label="配色样本">
+        <li class="swatch swatch-canvas"><strong>页面</strong><code>#F6F5EF</code></li>
+        <li class="swatch swatch-forest"><strong>主视觉</strong><code>#102923</code></li>
+        <li class="swatch swatch-primary"><strong>主操作</strong><code>#215446</code></li>
+        <li class="swatch swatch-orange"><strong>主视觉点缀</strong><code>#FFAD65</code></li>
+      </ul>
+      <dl class="spec-list">
+        <div><dt>文字</dt><dd>系统字体优先，中文使用可用的系统中文字体。标题随视口缩放，积分使用等宽数字，地址使用等宽字体。</dd></div>
+        <div><dt>层级</dt><dd>主视觉圆角 30 px，卡片 22 px，常规控件 12 px。边线区隔卡片，身份选中项使用轻阴影。</dd></div>
+        <div><dt>布局</dt><dd>内容区最大 1216 px。760 px 以下任务与账本切换为单列。480 px 以下主图移到文案上方，以渐变托底。</dd></div>
+        <div><dt>图像</dt><dd>两片层叠纸雕与一枚橙色积分圆片为原创生成视觉。图像用作装饰，合约信息均由 HTML 文本提供。</dd></div>
+      </dl>
+    </section>
+
+    <section class="panel doc-section" id="components" aria-labelledby="components-title">
+      <h2 id="components-title">组件与状态</h2>
+      <div class="spec-samples">
+        <div>
+          <h3>身份切换</h3>
+          <p>原生单选按钮支持方向键切换。白底、边框和焦点轮廓提供选中与键盘反馈。</p>
+          <fieldset class="role-control sample-control">
+            <legend>身份组件示例</legend>
+            <div class="segmented">
+              <label><input type="radio" name="sample-role" checked><span><b>A</b> 请求者</span></label>
+              <label><input type="radio" name="sample-role"><span><b>B</b> 帮忙者</span></label>
+            </div>
+          </fieldset>
+        </div>
+        <div>
+          <h3>任务状态和反馈</h3>
+          <p>颜色辅助区分阶段，状态文字单独表达含义。成功与拒绝通过状态区播报。</p>
+          <div class="pill-row" role="group" aria-label="状态样本">
+            <span class="pill" data-tone="warm">待认领</span>
+            <span class="pill" data-tone="green">已认领</span>
+            <span class="pill" data-tone="green">已结算</span>
+          </div>
+          <p class="feedback" data-tone="error">拒绝样式示例 · <code>only requester</code></p>
+        </div>
+      </div>
+      <dl class="spec-list">
+        <div><dt>主次按钮</dt><dd>深绿实底引导当前操作。次级操作使用描边，同时保留用于验证拒绝的入口。触控操作至少 44 px 高。</dd></div>
+        <div><dt>加载与断连</dt><dd>操作期间标记 <code>aria-disabled</code> 并拦截重复请求。网络异常时提示读数可能过期，恢复前仅开放手动刷新。</dd></div>
+        <div><dt>动效</dt><dd>颜色过渡 150 ms。系统打开减少动态效果时取消过渡。</dd></div>
+      </dl>
+    </section>
+
+    <section class="panel doc-section" id="interaction" aria-labelledby="interaction-title">
+      <h2 id="interaction-title">交互与实现</h2>
+      <p>原生 HTML 提供语义，CSS 自定义属性共享设计值，原生 JavaScript 处理读数和事件。页面默认选择 B，方便直接认领。</p>
+      <table class="interaction-table">
+        <thead><tr><th scope="col">演示操作</th><th scope="col">页面与合约结果</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">打开工作台</th><td><code>GET /api/state</code> 读取阶段、认领者、托管、余额与执行记录。</td></tr>
+          <tr><th scope="row">B 认领</th><td><code>POST /api/action</code> 调用 <code>claim()</code>。进度变为「已认领」，托管 5，B 为 0。</td></tr>
+          <tr><th scope="row">切换为 A 并确认</th><td>同一地址上的 <code>complete()</code> 成功。进度变为「已结算」，托管 0，B 为 5。</td></tr>
+          <tr><th scope="row">A 再确认</th><td>合约回退 <code>not claimed</code>。HTTP 409 携带回退后读数，账本仍为 0 和 5，日志追加实际拒绝。</td></tr>
+          <tr><th scope="row">连接中断</th><td>暂留上次读数。刷新后重新读取实际状态，写请求不自动重发。</td></tr>
+        </tbody>
+      </table>
+      <p>Python 轻量服务把 A、B 映射到本地 Titanoboa 地址。Vyper 管理状态和权限，浏览器根据返回的读数更新页面。</p>
+    </section>
+
+    <section class="panel doc-section" id="references" aria-labelledby="references-title">
+      <h2 id="references-title">参考资料</h2>
+      <ul class="reference-list">
+        <li>首屏与操作区的明暗分层、少量强调色和低装饰控件。 <a href="https://github.com/nexu-io/open-design/blob/main/design-systems/apple/DESIGN.md">Open Design 的 Apple 设计参考</a></li>
+        <li>清晰的操作名称、选择与主次关系。 <a href="https://developer.apple.com/design/human-interface-guidelines/buttons">Apple HIG 按钮指南</a> · <a href="https://developer.apple.com/design/human-interface-guidelines/segmented-controls">分段控件指南</a></li>
+        <li>可见键盘焦点、文字对比、操作反馈与触控尺寸。 <a href="https://www.w3.org/TR/WCAG22/">WCAG 2.2</a></li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="site-footer wrap"><span>好奇公社 · 前端设计规范</span><a href="index.html#demo">返回互助工作台</a></footer>
+</body>
+</html>

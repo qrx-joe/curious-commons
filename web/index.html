@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5ef">
+  <title>好奇公社 · Curious Commons</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#demo">跳到任务</a>
+  <header class="site-header wrap">
+    <a class="brand" href="index.html" aria-label="好奇公社首页">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span><strong>好奇公社</strong><small>CURIOUS COMMONS</small></span>
+    </a>
+    <nav class="site-nav" aria-label="主导航">
+      <a href="#demo">互助任务</a>
+      <a href="design.html">设计规范 <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-art" aria-hidden="true"><img src="assets/mutual-aid.webp" width="1200" height="800" alt="" fetchpriority="high"></div>
+      <div class="hero-copy">
+        <p class="hero-kicker">校园互助 <span aria-hidden="true">/</span> 川大 Mini 黑客松</p>
+        <h1 id="hero-title">搭把手，<br><span>然后把善意传下去。</span></h1>
+        <p>让每个人拥有的，成为另一个人需要的。</p>
+        <a class="button button-light" href="#demo">体验一次互助 <span aria-hidden="true">↓</span></a>
+      </div>
+    </section>
+
+    <section class="workspace" id="demo" aria-labelledby="demo-title" tabindex="-1">
+      <div class="section-heading">
+        <div>
+          <h2 id="demo-title">互助工作台</h2>
+          <p>切换模拟身份，看一次互助如何从认领走到结算。</p>
+        </div>
+        <span id="connection" class="pill connection" data-tone="neutral"><i aria-hidden="true"></i> 等待连接</span>
+      </div>
+
+      <div class="workspace-grid">
+        <article class="panel task-panel" aria-labelledby="task-title">
+          <header class="panel-header">
+            <div class="panel-label"><span class="task-icon" aria-hidden="true"></span> 当前任务</div>
+            <span id="task-status" class="pill" data-tone="neutral">等待状态</span>
+          </header>
+          <h3 id="task-title">帮我用手机试玩网页</h3>
+          <p class="task-description">用手机体验网页约 10 分钟，告诉我哪里卡住了。试玩过程在这次演示中口头模拟。</p>
+
+          <ol class="progress" aria-label="互助进度">
+            <li><span aria-hidden="true">1</span> 待认领</li>
+            <li><span aria-hidden="true">2</span> 已认领</li>
+            <li><span aria-hidden="true">3</span> 已结算</li>
+          </ol>
+
+          <fieldset class="role-control">
+            <legend>操作身份</legend>
+            <div class="segmented">
+              <label><input type="radio" name="role" value="A"><span><b>A</b> 请求者</span></label>
+              <label><input type="radio" name="role" value="B" checked><span><b>B</b> 帮忙者</span></label>
+            </div>
+          </fieldset>
+          <div class="action-row" aria-describedby="action-hint">
+            <button class="button button-secondary" type="button" data-action="claim" aria-disabled="true">认领任务 <span aria-hidden="true">↗</span></button>
+            <button class="button button-secondary" type="button" data-action="complete" aria-disabled="true">确认并结算 <span aria-hidden="true">↗</span></button>
+          </div>
+          <p class="action-hint" id="action-hint">等待模拟器读数后即可操作。</p>
+          <p id="feedback" class="feedback" data-tone="neutral" role="status"></p>
+          <noscript><p class="feedback">请启用 JavaScript 连接本地模拟器。</p></noscript>
+        </article>
+
+        <aside class="panel ledger-panel" aria-labelledby="ledger-title">
+          <header class="panel-header">
+            <h3 id="ledger-title">积分账本</h3>
+            <button class="text-button" type="button" id="refresh" aria-disabled="true"><span aria-hidden="true">⟳</span> 刷新读数</button>
+          </header>
+          <p class="ledger-description">来自同一个 Vyper 合约实例的读数。</p>
+          <div class="ledger-totals">
+            <div class="metric metric-escrow"><span>托管中</span><strong id="escrow">—</strong><small>演示积分</small></div>
+            <div class="metric metric-balance"><span>B 已到账</span><strong id="balance-b">—</strong><small>演示积分</small></div>
+          </div>
+          <dl class="ledger-state">
+            <div><dt>A 的余额</dt><dd id="balance-a">—</dd></div>
+            <div><dt>认领者</dt><dd id="claimant">—</dd></div>
+          </dl>
+          <details class="instance">
+            <summary>查看合约与模拟账户地址</summary>
+            <dl>
+              <div><dt>合约</dt><dd><code id="contract-address">—</code></dd></div>
+              <div><dt>账户 A</dt><dd><code id="account-a">—</code></dd></div>
+              <div><dt>账户 B</dt><dd><code id="account-b">—</code></dd></div>
+            </dl>
+          </details>
+        </aside>
+      </div>
+
+      <section class="panel history-panel" aria-labelledby="history-title">
+        <header class="panel-header">
+          <h3 id="history-title">执行记录</h3>
+          <span class="history-caption">本次模拟会话</span>
+        </header>
+        <p id="history-empty" class="empty">读数连接后，认领、结算与拒绝结果会显示在这里。</p>
+        <ol id="history" class="history-list" reversed hidden></ol>
+      </section>
+    </section>
+  </main>
+
+  <footer class="site-footer wrap"><span>好奇公社 · 川大 Mini 黑客松</span><span>单任务 · 两个模拟身份 · 演示积分</span></footer>
+</body>
+</html>
