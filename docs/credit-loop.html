@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>两次互助 · 好奇公社</title>
+  <link rel="stylesheet" href="../web/styles.css">
+  <style>
+    .prototype .page-heading h1 { font-size: clamp(1.9rem, 4.4vw, 3.25rem); }
+    .prototype .page-heading p { max-width: 38em; }
+    .prototype-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .prototype .prototype-ledger { display: block; padding: clamp(16px, 2.6vw, 27px); }
+    .prototype-ledger .panel-header { align-items: start; }
+    .prototype-ledger h2 { margin-bottom: 4px; font-size: 1.24rem; }
+    .prototype-ledger p { color: #e5eee4; font-size: .86rem; }
+    .prototype-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 14px 0 0; }
+    .prototype-metrics .metric { padding: 9px 13px; }
+    .prototype-metrics .metric strong { font-size: clamp(1.8rem, 4vw, 2.65rem); }
+    .prototype-metrics .in-escrow { background: var(--sand); border-color: var(--sand); color: var(--ink); }
+    .prototype-roles { margin: 14px 0; max-width: 510px; }
+    .prototype-roles .segmented { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .prototype-roles .segmented label span { flex-wrap: wrap; }
+    .prototype-task { min-width: 0; }
+    .prototype-task h2 { margin: 9px 0 5px; font-size: clamp(1.36rem, 2.5vw, 1.82rem); }
+    .prototype-task .action-hint { margin-top: 12px; }
+    .prototype-task .action-row { margin-top: 8px; }
+    .prototype .task-result { margin-top: 13px; }
+    .prototype .evidence-panel { margin-top: 14px; }
+    .prototype .history-section { padding-top: 13px; padding-bottom: 0; }
+    .prototype .history-list li { grid-template-columns: max-content minmax(0, 1fr); }
+    .prototype-feedback { margin-top: 12px; }
+    .prototype .prototype-actions { flex: none; white-space: nowrap; }
+    @media (max-width: 660px) {
+      .prototype-grid { grid-template-columns: minmax(0, 1fr); }
+      .prototype-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 410px) {
+      .prototype .page-heading { grid-template-columns: minmax(0, 1fr); }
+      .prototype .page-heading button { justify-self: start; margin-top: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#prototype">跳到演示</a>
+  <header class="site-header wrap">
+    <a class="brand" href="../web/index.html" aria-label="好奇公社比赛工作台">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span><strong>好奇公社</strong><small>CURIOUS COMMONS</small></span>
+    </a>
+    <span class="pill" data-tone="warm">浏览器交互原型</span>
+  </header>
+
+  <main class="wrap workspace prototype" id="prototype" tabindex="-1">
+    <header class="page-heading">
+      <h1>从一次帮忙，到下一次求助</h1>
+      <button class="button button-secondary prototype-actions" id="reset" type="button">重开原型</button>
+      <p>B 帮 A 试玩赚到 5 分，再用这 5 分请 C 校对英文。试试完整走一遍。</p>
+    </header>
+
+    <section class="panel ledger-panel prototype-ledger" aria-labelledby="ledger-heading">
+      <div class="panel-header">
+        <div>
+          <h2 id="ledger-heading">本轮积分账本</h2>
+          <p>积分总计 <strong id="total">5</strong> 分，含可用余额与托管。</p>
+        </div>
+      </div>
+      <dl class="prototype-metrics">
+        <div class="metric"><dt>A 可用</dt><dd><strong id="balance-A">0</strong><span>分</span></dd></div>
+        <div class="metric"><dt>B 可用</dt><dd><strong id="balance-B">0</strong><span>分</span></dd></div>
+        <div class="metric"><dt>C 可用</dt><dd><strong id="balance-C">0</strong><span>分</span></dd></div>
+        <div class="metric in-escrow"><dt>托管中</dt><dd><strong id="escrow">5</strong><span>分</span></dd></div>
+      </dl>
+    </section>
+
+    <fieldset class="role-control prototype-roles">
+      <legend>当前模拟成员</legend>
+      <div class="segmented">
+        <label><input type="radio" name="role" value="A"><span><b>A</b> 试玩发起者</span></label>
+        <label><input type="radio" name="role" value="B" checked><span><b>B</b> 互助成员</span></label>
+        <label><input type="radio" name="role" value="C"><span><b>C</b> 校对帮忙者</span></label>
+      </div>
+    </fieldset>
+
+    <div class="prototype-grid">
+      <article class="panel prototype-task" data-task="playtest" aria-labelledby="playtest-title">
+        <div class="panel-header"><p class="panel-label">A 请 B 帮忙</p><span class="pill" data-status>待认领</span></div>
+        <h2 id="playtest-title">手机试玩网页</h2>
+        <p class="task-description">用手机试玩约 10 分钟，把遇到的一处卡点告诉 A。</p>
+        <p class="action-hint" id="playtest-hint" data-hint></p>
+        <div class="action-row"><button class="button button-primary" type="button" data-run aria-describedby="playtest-hint">认领任务</button></div>
+      </article>
+      <article class="panel prototype-task" data-task="proofread" aria-labelledby="proofread-title">
+        <div class="panel-header"><p class="panel-label">B 请 C 帮忙</p><span class="pill" data-status>草稿</span></div>
+        <h2 id="proofread-title">校对英文简介</h2>
+        <p class="task-description">标出一处可以改进的英文表达，并把修改建议告诉 B。</p>
+        <p class="action-hint" id="proofread-hint" data-hint></p>
+        <div class="action-row"><button class="button button-primary" type="button" data-run aria-describedby="proofread-hint">用 5 分发布</button></div>
+      </article>
+    </div>
+
+    <p class="feedback prototype-feedback" id="feedback" role="status"></p>
+    <noscript><p class="feedback">启用 JavaScript 后可以体验原型。</p></noscript>
+
+    <details class="panel evidence-panel">
+      <summary><span>查看模拟流水与规则检查</span></summary>
+      <div class="evidence-body">
+        <h2>验证边界操作</h2>
+        <p class="empty">按按钮尝试一笔预期被拒的操作，再查看账本和流水。</p>
+        <div class="evidence-actions">
+          <button class="button button-secondary" id="early" type="button">试用 B 在零余额时发布</button>
+          <button class="button button-secondary" id="repeat" type="button">试用 A 重复结算试玩</button>
+        </div>
+        <p class="feedback" id="check-feedback" role="status"></p>
+        <section class="history-section" aria-labelledby="history-heading">
+          <h2 id="history-heading">模拟流水</h2>
+          <p class="empty" id="no-events">本轮从试玩任务已托管 5 分开始。</p>
+          <ol id="history" class="history-list" role="list" reversed hidden></ol>
+        </section>
+      </div>
+    </details>
+  </main>
+
+  <footer class="site-footer wrap"><span>好奇公社 · 后续场景原型</span><a href="github-product-benchmark.md">GitHub 参照与实现边界</a></footer>
+
+  <script>
+    "use strict";
+
+    const reward = 5;
+    const plans = {
+      playtest: { title: "手机试玩网页", requester: "A", helper: "B" },
+      proofread: { title: "校对英文简介", requester: "B", helper: "C" },
+    };
+    const steps = {
+      draft: { label: "草稿", verb: "publish", action: "用 5 分发布", who: "requester" },
+      open: { label: "待认领", verb: "claim", action: "认领任务", who: "helper" },
+      claimed: { label: "待确认", verb: "settle", action: "确认并结算", who: "requester" },
+      settled: { label: "已结算" },
+    };
+    const byId = (id) => document.getElementById(id);
+    const taskViews = [...document.querySelectorAll("[data-task]")];
+    let model = startingState();
+
+    function startingState() {
+      return {
+        balances: { A: 0, B: 0, C: 0 },
+        tasks: {
+          playtest: { ...plans.playtest, phase: "open", escrow: reward },
+          proofread: { ...plans.proofread, phase: "draft", escrow: 0 },
+        },
+        history: [],
+      };
+    }
+
+    function selectedRole() {
+      return document.querySelector('input[name="role"]:checked').value;
+    }
+
+    function totalPoints() {
+      const available = Object.values(model.balances).reduce((sum, balance) => sum + balance, 0);
+      const escrow = Object.values(model.tasks).reduce((sum, task) => sum + task.escrow, 0);
+      return { available, escrow };
+    }
+
+    function transition(task, verb, role) {
+      const step = steps[task.phase];
+      if (!step.verb || step.verb !== verb) return "任务当前状态不允许这项操作。";
+      if (task[step.who] !== role) return `这项操作由 ${task[step.who]} 完成。`;
+      if (verb === "publish" && model.balances[role] < reward) return `余额不足。发布需要 ${reward} 分。`;
+
+      // A publish moves existing credits into escrow, and settlement releases those same credits.
+      if (verb === "publish") {
+        model.balances[role] -= reward;
+        task.escrow = reward;
+        task.phase = "open";
+        return null;
+      }
+      if (verb === "claim") {
+        task.phase = "claimed";
+        return null;
+      }
+      model.balances[task.helper] += task.escrow;
+      task.escrow = 0;
+      task.phase = "settled";
+      return null;
+    }
+
+    function operate(key, verb, role, feedbackId = "feedback") {
+      const task = model.tasks[key];
+      const rejection = transition(task, verb, role);
+      let message = rejection;
+      if (!message) {
+        const outcomes = {
+          publish: `${role} 用刚获得的 ${reward} 分为「${task.title}」托管。`,
+          claim: `${role} 已认领「${task.title}」。`,
+          settle: `「${task.title}」已结算，${task.helper} 到账 ${reward} 分。`,
+        };
+        message = outcomes[verb];
+      }
+      model.history.unshift({ rejection: Boolean(rejection), message });
+      const feedback = byId(feedbackId);
+      feedback.dataset.tone = rejection ? "error" : "green";
+      feedback.textContent = rejection ? `已拒绝。${message}` : message;
+      render();
+    }
+
+    function render() {
+      const role = selectedRole();
+      const totals = totalPoints();
+      byId("escrow").textContent = totals.escrow;
+      byId("total").textContent = totals.available + totals.escrow;
+      for (const [member, balance] of Object.entries(model.balances)) {
+        byId(`balance-${member}`).textContent = balance;
+      }
+
+      for (const view of taskViews) {
+        const task = model.tasks[view.dataset.task];
+        const step = steps[task.phase];
+        const pill = view.querySelector("[data-status]");
+        const hint = view.querySelector("[data-hint]");
+        const button = view.querySelector("[data-run]");
+        const done = task.phase === "settled";
+        const needsPoints = task.phase === "draft" && model.balances[task.requester] < reward;
+
+        pill.textContent = step.label;
+        pill.dataset.tone = done ? "green" : "warm";
+        button.hidden = done;
+        if (done) {
+          hint.textContent = `${task.helper} 已收到 ${reward} 分。`;
+        } else {
+          const expectedRole = task[step.who];
+          button.textContent = step.action;
+          button.setAttribute("aria-disabled", String(needsPoints || role !== expectedRole));
+          if (needsPoints) hint.textContent = "B 的余额还不足，完成试玩并到账后可发布。";
+          else if (role !== expectedRole) hint.textContent = `选择成员 ${expectedRole} 继续。`;
+          else hint.textContent = task.phase === "claimed" ? "确认帮忙结束后，托管积分会到账。" : `当前由 ${role} 操作。`;
+        }
+      }
+
+      byId("early").setAttribute("aria-disabled", String(model.tasks.proofread.phase !== "draft" || model.balances.B >= reward));
+      byId("repeat").setAttribute("aria-disabled", String(model.tasks.playtest.phase !== "settled"));
+      const rows = model.history.map((entry) => {
+        const row = document.createElement("li");
+        const badge = document.createElement("span");
+        const description = document.createElement("span");
+        badge.className = "pill";
+        badge.dataset.tone = entry.rejection ? "error" : "green";
+        badge.textContent = entry.rejection ? "拒绝" : "成功";
+        description.textContent = entry.message;
+        row.append(badge, description);
+        return row;
+      });
+      byId("history").replaceChildren(...rows);
+      byId("history").hidden = rows.length === 0;
+      byId("no-events").hidden = rows.length > 0;
+    }
+
+    for (const view of taskViews) {
+      const button = view.querySelector("[data-run]");
+      button.addEventListener("click", () => {
+        if (button.getAttribute("aria-disabled") === "true") return;
+        const key = view.dataset.task;
+        operate(key, steps[model.tasks[key].phase].verb, selectedRole());
+      });
+    }
+    document.querySelector(".prototype-roles").addEventListener("change", render);
+    byId("early").addEventListener("click", (event) => {
+      if (event.currentTarget.getAttribute("aria-disabled") !== "true") operate("proofread", "publish", "B", "check-feedback");
+    });
+    byId("repeat").addEventListener("click", (event) => {
+      if (event.currentTarget.getAttribute("aria-disabled") !== "true") operate("playtest", "settle", "A", "check-feedback");
+    });
+    byId("reset").addEventListener("click", () => {
+      model = startingState();
+      document.querySelector('input[name="role"][value="B"]').checked = true;
+      byId("feedback").textContent = "已回到试玩任务的起点。";
+      byId("feedback").dataset.tone = "neutral";
+      byId("check-feedback").textContent = "";
+      render();
+    });
+    render();
+  </script>
+</body>
+</html>
