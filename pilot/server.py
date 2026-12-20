@@ -10,8 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import moderation, tasks
-from .store import (Problem, SESSION_TTL, Store, create_circle, end_session, ensure, issue_invite,
+from . import cards, insights, moderation, tasks
+from .store import (DAY, Problem, SESSION_TTL, Store, create_circle, end_session, ensure, issue_invite,
                     invitation_list, leave_circle, login, membership, redeem_invite, revoke_invite,
                     session_user, start_session, viewer)
 
@@ -22,6 +22,10 @@ STATIC = {
     "/": (ROOT / "pilot" / "web" / "index.html", "text/html; charset=utf-8"),
     "/pilot.css": (ROOT / "pilot" / "web" / "pilot.css", "text/css; charset=utf-8"),
     "/pilot.js": (ROOT / "pilot" / "web" / "pilot.js", "text/javascript; charset=utf-8"),
+    "/ui.js": (ROOT / "pilot" / "web" / "ui.js", "text/javascript; charset=utf-8"),
+    "/requests.js": (ROOT / "pilot" / "web" / "requests.js", "text/javascript; charset=utf-8"),
+    "/admin.js": (ROOT / "pilot" / "web" / "admin.js", "text/javascript; charset=utf-8"),
+    "/commons.webp": (ROOT / "web" / "assets" / "mutual-aid.webp", "image/webp"),
     "/shared.css": (ROOT / "web" / "styles.css", "text/css; charset=utf-8"),
 }
 CIRCLE_ROUTE = re.compile(r"/api/circles/([1-9]\d{0,8})(/.*)?")
@@ -37,6 +41,17 @@ class PilotServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.store = store
         self.cookie = "cc_pilot_demo" if store.demo else "cc_pilot"
+        self.next_cleanup = store.clock() + 3600
+
+    def service_actions(self):
+        now = self.store.clock()
+        if now >= self.next_cleanup:
+            try:
+                insights.purge_due(self.store)
+            except sqlite3.OperationalError:
+                self.next_cleanup = now + 60
+            else:
+                self.next_cleanup = now + 3600
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -143,6 +158,8 @@ class Handler(BaseHTTPRequestHandler):
         match = CIRCLE_ROUTE.fullmatch(path)
         ensure(match, 404, "not_found", "没有找到这个入口。")
         ensure(user is not None, 401, "login_required", "请用邀请加入圈子或登录。")
+        expected = self.headers.get("X-Pilot-Viewer")
+        ensure(expected is None or expected == str(user["id"]), 409, "viewer_changed", "账号已切换，请重新选择任务。")
         circle_id, path = int(match[1]), match[2] or "/"
         circle = membership(connection, circle_id, user["id"])
         result = self.circle_route(connection, circle, path, write, user, now, data, parse_qs(target.query))
@@ -175,6 +192,22 @@ class Handler(BaseHTTPRequestHandler):
             return {"tasks": tasks.browse(connection, circle, user, now, query.get("available") == ["1"])}
         if path == "/mine" and not write:
             return tasks.mine(connection, circle, user, now)
+        if path == "/offers" and not write:
+            return {"offers": cards.list_offers(connection, circle, query.get("category", [None])[0], now),
+                    "own": cards.own_offer(connection, circle, user)}
+        if path == "/offers/mine" and write:
+            return {"offer": cards.save_offer(connection, circle, user, data, now)}
+        if path == "/offers/status" and write:
+            return {"offer": cards.offer_status(connection, circle, user, data)}
+        if path == "/summary" and not write:
+            membership(connection, circle_id, user["id"], admin=True)
+            return insights.summary(connection, circle_id)
+        if path == "/end" and write:
+            membership(connection, circle_id, user["id"], admin=True)
+            ensure(not user["demo"], 409, "demo_only", "演示圈子不会结束试点。")
+            ensure(data.get("confirmed") is True, 400, "confirm_end", "请明确确认结束试点。")
+            insights.end_trial(connection, circle, user, now)
+            return {"purge_after": (circle["ended_at"] if circle["ended_at"] is not None else now) + 30 * DAY}
         if path == "/queue" and not write:
             membership(connection, circle_id, user["id"], admin=True)
             return moderation.queue(connection, circle_id, now)
@@ -189,6 +222,7 @@ class Handler(BaseHTTPRequestHandler):
         report = REPORT_ROUTE.fullmatch(path)
         if report and write:
             membership(connection, circle_id, user["id"], admin=True)
+            tasks.writable(circle)
             return moderation.resolve_report(connection, circle_id, int(report[1]), user, data, now)
         if path == "/members" and not write:
             membership(connection, circle_id, user["id"], admin=True)
@@ -210,12 +244,26 @@ class Handler(BaseHTTPRequestHandler):
         task = tasks.task_row(connection, circle_id, int(match[1]))
         action = match[2]
         if action is None and not write:
-            return {"task": tasks.view(connection, task, user, now), "my_report": moderation.own_report(connection, task, user)}
+            result = {"task": tasks.view(connection, task, user, now), "my_report": moderation.own_report(connection, task, user),
+                      "thanks": cards.view_thanks(connection, task, user)}
+            if circle["role"] == "admin" and task["state"] not in ("draft", "removed"):
+                result["pilot"] = {key: task[key] for key in ("publish_source", "claim_source", "in_event", "host_minutes")}
+            return result
         ensure(write and action is not None, 404, "not_found", "没有找到这个入口。")
         if action in ("admin_release", "admin_close", "admin_remove"):
             membership(connection, circle_id, user["id"], admin=True)
+            tasks.writable(circle)
             task = moderation.process(connection, action.removeprefix("admin_"), task, user, data, now)
             return {"task": tasks.view(connection, task, user, now)}
+        if action == "pilot_record":
+            membership(connection, circle_id, user["id"], admin=True)
+            tasks.writable(circle)
+            ensure(task["state"] not in ("draft", "removed"), 404, "not_found", "这件小事没有可调整的试点记录。")
+            if insights.record(connection, task, data):
+                tasks.event(connection, circle_id, user["id"], "pilot_recorded", now, task_id=task["id"])
+            return {"ok": True}
+        if action == "withdraw_thanks":
+            return {"thanks": cards.withdraw_thanks(connection, task, user, now)}
         tasks.writable(circle)
         if action == "edit":
             task = tasks.edit(connection, task, circle, user, data, now)
@@ -235,6 +283,8 @@ class Handler(BaseHTTPRequestHandler):
             task = tasks.cancel(connection, task, user, now)
         elif action == "report":
             return {"report": moderation.report(connection, task, user, data, now)}
+        elif action == "thank":
+            return {"thanks": cards.thank(connection, task, user, data, now)}
         else:
             ensure(False, 404, "not_found", "没有找到这个操作。")
         return {"task": tasks.view(connection, task, user, now)}
@@ -252,7 +302,12 @@ def main():
     admin.add_argument("--circle", required=True)
     admin.add_argument("--username", required=True)
     admin.add_argument("--utc-offset", type=int, default=480, help="Minutes east of UTC")
+    purge = commands.add_parser("purge", help="Remove due private originals from completed pilots")
+    purge.add_argument("--db", type=Path, default=ROOT / ".pilot" / "pilot.sqlite3")
     args = parser.parse_args()
+    if args.command == "purge":
+        print(f"已按清理期限处理 {insights.purge_due(Store(args.db))} 个圈子。")
+        return
     if args.command == "admin":
         password = getpass.getpass("管理员口令（至少 12 字符）：")
         if password != getpass.getpass("再次输入口令："):
@@ -269,6 +324,8 @@ def main():
     store = Store(path, demo=args.demo)
     if args.demo:
         store.seed()
+        tasks.seed_example(store)
+    insights.purge_due(store)
     with PilotServer(args.port, store) as server:
         print(f"Curious Commons V0.3 · http://127.0.0.1:{server.server_port}/", flush=True)
         try:

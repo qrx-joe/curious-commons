@@ -10,8 +10,9 @@ from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from pilot.insights import purge_due
 from pilot.server import PilotServer
-from pilot.store import Store, create_circle
+from pilot.store import DAY, Store, create_circle
 
 
 PASSWORD = "local-test-passphrase"
@@ -210,3 +211,71 @@ class PilotWebTest(unittest.TestCase):
         self.assertEqual(self.a.call(path + "/admin_remove", {"reason": "资料不宜继续流通。"})[0], 200)
         self.assertNotIn("outcome", c.call(path)[1]["task"])
         self.assertEqual(c.call(path + "/claim", {})[0], 409)
+
+    def test_supply_expiry_third_party_claim_and_private_thanks(self):
+        b, c = self.join("betty"), self.join("charlie")
+        offers = self.root + "/offers"
+        supply = {"category": "playtest", "direction": "可以试手机网页", "boundary": "只走一个路径",
+                  "days": 1, "request_key": secrets.token_hex(16)}
+        self.assertEqual(b.call(offers + "/mine", supply)[0], 200)
+        self.clock += 60
+        self.assertEqual(b.call(offers + "/mine", supply)[1]["offer"]["expires"], NOW + DAY)
+        self.assertEqual(len(self.a.call(offers + "?category=playtest")[1]["offers"]), 1)
+        self.assertEqual(self.a.call(offers + "?category=pitch")[1]["offers"], [])
+        path = self.task_path(self.publish(category="playtest"))
+        self.assertEqual(self.a.call(path + "/thank", {"body": "谢谢"})[0], 409)
+        self.assertEqual(c.call(path + "/claim", {})[0], 200)
+        self.assertEqual(b.call(offers + "/status", {"state": "withdrawn"})[0], 200)
+        self.assertEqual(self.a.call(offers)[1]["offers"], [])
+        self.assertTrue(c.call(path)[1]["task"]["helping"])
+        self.assertEqual(c.call(path + "/submit", {"body": "提供一处卡点和一个修改建议"})[0], 200)
+        self.assertEqual(self.a.call(path + "/confirm", {})[0], 200)
+        self.assertIsNone(c.call(path)[1]["thanks"])
+        thank = self.a.call(path + "/thank", {"body": "谢谢你发现入口的问题。"})[1]["thanks"]
+        self.assertEqual(self.a.call(path + "/thank", {"body": "不同内容的重试"})[1]["thanks"], thank)
+        self.assertEqual(c.call(path)[1]["thanks"], thank)
+        self.assertIsNone(b.call(path)[1]["thanks"])
+        self.assertEqual(self.a.call(path + "/withdraw_thanks", {})[0], 200)
+        self.assertIsNone(c.call(path)[1]["thanks"])
+        self.assertEqual(b.call(offers + "/mine", {**supply, "request_key": secrets.token_hex(16)})[0], 200)
+        self.clock += DAY
+        self.assertEqual(self.login("alice").call(offers)[1]["offers"], [])
+
+    def test_role_changes_separate_hosted_and_demo_and_purge_private_originals(self):
+        b, c = self.join("betty"), self.join("charlie")
+
+        def complete(author, helper, *, claim_source="self", **options):
+            path = self.task_path(self.publish(client=author, **options))
+            self.assertEqual(helper.call(path + "/claim", {"source": claim_source})[0], 200)
+            self.assertEqual(helper.call(path + "/submit", {"body": "仅当事人可见的交付"})[0], 200)
+            self.assertEqual(author.call(path + "/confirm", {})[0], 200)
+            return path
+
+        first = complete(self.a, b)
+        complete(b, c)
+        complete(c, self.a, claim_source="host", in_event=True)
+        complete(c, b)  # This helper was also C's earlier requester. No extra conversion.
+        complete(b, self.a, source="demo")
+        self.assertEqual(self.a.call(first + "/pilot_record", {"host_minutes": 9})[0], 200)
+        _, summary = self.a.call(self.root + "/summary")
+        self.assertEqual(summary["natural"], {"requests": 3, "completed": 3, "role_changes": 1, "first_claim_seconds": 0})
+        self.assertEqual(summary["host"], {"requests": 1, "completed": 1, "role_changes": 1, "first_claim_seconds": 0})
+        self.assertEqual(summary["demo_excluded"], 1)
+        self.assertEqual(summary["activity"], {"organized": 1, "outside": 3})
+        self.assertEqual(summary["host_minutes"], 9)
+        self.assertNotIn("仅当事人", json.dumps(summary, ensure_ascii=False))
+        self.assertEqual(b.call(self.root + "/summary")[0], 403)
+        self.assertEqual(self.a.call(first + "/thank", {"body": "试点私密感谢"})[0], 200)
+        self.assertEqual(c.call(first + "/report", {"kind": "other", "note": "试点私密举报"})[0], 200)
+        self.assertEqual(self.a.call(self.root + "/end", {"confirmed": True})[1]["purge_after"], NOW + 30 * DAY)
+        self.assertEqual(self.a.call(first + "/admin_remove", {"reason": "试点结束后再写入"})[0], 409)
+        self.assertEqual(purge_due(self.store), 0)
+        self.clock += 30 * DAY
+        purge_due(self.store)
+        self.assertEqual(purge_due(self.store), 0)
+        result = self.login("alice").call(first)[1]
+        self.assertEqual(result["task"]["deliveries"], [])
+        self.assertEqual(result["task"]["private_link"], "")
+        self.assertEqual(result["thanks"]["body"], "")
+        self.assertEqual(self.login("charlie").call(first)[1]["my_report"]["note"], "")
+        self.assertIsNotNone(result["task"]["completion"])

@@ -103,3 +103,22 @@ CREATE TABLE IF NOT EXISTS moderation_notes (
     event_id INTEGER PRIMARY KEY REFERENCES events(id),
     note TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS offers (
+    circle_id INTEGER NOT NULL REFERENCES circles(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    category TEXT NOT NULL,
+    direction TEXT NOT NULL,
+    boundary TEXT NOT NULL,
+    expires INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('active','paused','withdrawn')),
+    request_key TEXT,
+    PRIMARY KEY (circle_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS thanks (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id),
+    helper_id INTEGER NOT NULL REFERENCES users(id),
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    withdrawn_at INTEGER
+);

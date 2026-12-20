@@ -228,6 +228,24 @@ def name_for(connection, circle_id, user_id):
     return row["name"] if row and row["active"] else "已退出成员"
 
 
+def seed_example(store):
+    if not store.demo:
+        return
+    with store.connection(write=True) as connection:
+        user = connection.execute("SELECT * FROM users WHERE username='demo-a' AND demo=1").fetchone()
+        circle = connection.execute("SELECT * FROM circles ORDER BY id LIMIT 1").fetchone()
+        if user is None or circle is None or circle["ended_at"] is not None:
+            return
+        now = store.clock()
+        zone = timezone(timedelta(minutes=circle["utc_offset"]))
+        create(connection, circle, user, {
+            "request_key": "00000000000000000000000000000001", "intent": "publish",
+            "title": "用手机试一下作品集首页", "outcome": "告诉我第一眼会点哪里、在哪一步卡住。",
+            "criteria": "用同一台手机走一遍首页，写一个卡点和一条优先建议。",
+            "minutes": 15, "category": "playtest", "deadline": datetime.fromtimestamp(now + 7 * DAY, zone).strftime("%Y-%m-%dT%H:%M"),
+        }, now)
+
+
 def view(connection, task, user, now, detail=True):
     owner = task["author_id"] == user["id"]
     helper = task["helper_id"] == user["id"]
