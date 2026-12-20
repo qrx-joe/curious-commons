@@ -1,0 +1,233 @@
+"""Local HTTP entry point for the SQLite-based private-circle pilot."""
+
+import argparse
+import getpass
+import json
+import re
+import sqlite3
+from http.cookies import CookieError, SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from . import tasks
+from .store import (Problem, SESSION_TTL, Store, create_circle, end_session, ensure, issue_invite,
+                    invitation_list, leave_circle, login, membership, redeem_invite, revoke_invite,
+                    session_user, start_session, viewer)
+
+
+ROOT = Path(__file__).resolve().parents[1]
+JSON = "application/json; charset=utf-8"
+STATIC = {
+    "/": (ROOT / "pilot" / "web" / "index.html", "text/html; charset=utf-8"),
+    "/pilot.css": (ROOT / "pilot" / "web" / "pilot.css", "text/css; charset=utf-8"),
+    "/pilot.js": (ROOT / "pilot" / "web" / "pilot.js", "text/javascript; charset=utf-8"),
+    "/shared.css": (ROOT / "web" / "styles.css", "text/css; charset=utf-8"),
+}
+CIRCLE_ROUTE = re.compile(r"/api/circles/([1-9]\d{0,8})(/.*)?")
+TASK_ROUTE = re.compile(r"/tasks/([1-9]\d{0,8})(?:/([a-z_]+))?")
+INVITE_ROUTE = re.compile(r"/invites/([1-9]\d{0,8})/revoke")
+
+
+class PilotServer(ThreadingHTTPServer):
+    def __init__(self, port, store):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.store = store
+        self.cookie = "cc_pilot_demo" if store.demo else "cc_pilot"
+
+
+class Handler(BaseHTTPRequestHandler):
+    timeout = 10
+
+    def log_request(self, code="-", size="-"):
+        # Do not record invitation links or arbitrary request URLs in the console.
+        pass
+
+    def send(self, status, content_type, body, cookie=None):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        if cookie is not None:
+            age = SESSION_TTL if cookie else 0
+            self.send_header("Set-Cookie", f"{self.server.cookie}={cookie}; Max-Age={age}; Path=/; HttpOnly; SameSite=Strict")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def get_token(self):
+        try:
+            cookie = SimpleCookie(self.headers.get("Cookie", "")).get(self.server.cookie)
+            return cookie.value if cookie else None
+        except CookieError:
+            return None
+
+    def read_body(self):
+        ensure(self.headers.get_content_type() == "application/json", 415, "content_type", "请发送 JSON 请求。")
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            ensure(0 < size <= 16384, 400, "body_size", "请求内容为空或过长。")
+            data = json.loads(self.rfile.read(size))
+        except (ValueError, TimeoutError) as error:
+            raise Problem(400, "invalid_json", "无法读取请求。") from error
+        ensure(isinstance(data, dict), 400, "invalid_json", "请求需要是 JSON 对象。")
+        return data
+
+    def do_GET(self):
+        self.handle_request(False)
+
+    def do_POST(self):
+        self.handle_request(True)
+
+    def handle_request(self, write):
+        host = self.headers.get("Host")
+        try:
+            try:
+                target = urlsplit(self.path)
+            except ValueError as error:
+                raise Problem(400, "invalid_path", "请求路径无效。") from error
+            ensure(host in (f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"),
+                   403, "invalid_host", "请使用本地工作台地址。")
+            if not write and target.path in STATIC:
+                file, mime = STATIC[target.path]
+                ensure(file.is_file(), 404, "not_found", "页面尚未接入。")
+                self.send(200, mime, file.read_bytes())
+                return
+            if write:
+                ensure(self.headers.get("Origin") in (None, f"http://{host}"), 403, "invalid_origin", "请从当前工作台操作。")
+            ensure(target.path.startswith("/api/"), 404, "not_found", "没有找到这个入口。")
+            values = self.read_body() if write else {}
+            token = self.get_token()
+            with self.server.store.connection(write=write) as connection:
+                now = self.server.store.clock()
+                user = session_user(connection, token, now)
+                result, cookie = self.dispatch(connection, target, write, user, token, now, values)
+            self.send(200, JSON, json.dumps(result, ensure_ascii=False).encode("utf-8"), cookie)
+        except Problem as error:
+            self.send(error.status, JSON, json.dumps({"error": error.code, "message": error.message}, ensure_ascii=False).encode("utf-8"))
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            return
+        except sqlite3.Error as error:
+            self.log_error("Database error: %s", getattr(error, "sqlite_errorname", type(error).__name__))
+            busy = getattr(error, "sqlite_errorname", "") in ("SQLITE_BUSY", "SQLITE_LOCKED")
+            self.send(503 if busy else 500, JSON, b'{"error":"database_error"}')
+
+    def dispatch(self, connection, target, write, user, token, now, data):
+        path = target.path
+        demo = self.server.store.demo
+        if path == "/api/me" and not write:
+            return {**viewer(connection, user), "demo_server": demo}, None
+        if path == "/api/login" and write:
+            ensure(not demo, 403, "demo_only", "请选择一个演示身份。")
+            user = login(connection, data)
+            return viewer(connection, user), start_session(connection, user["id"], token, now)
+        if path == "/api/logout" and write:
+            end_session(connection, token)
+            return {"ok": True}, ""
+        if path == "/api/demo" and write:
+            ensure(demo and data.get("role") in ("a", "b", "c"), 403, "demo_only", "演示身份只在演示服务可用。")
+            user = connection.execute("SELECT * FROM users WHERE username = ? AND demo = 1", (f"demo-{data['role']}",)).fetchone()
+            return viewer(connection, user), start_session(connection, user["id"], token, now)
+        if path == "/api/invites/redeem" and write:
+            ensure(not demo, 403, "demo_only", "真实邀请请在试点服务使用。")
+            user, circle_id = redeem_invite(connection, user, data, now)
+            tasks.event(connection, circle_id, user["id"], "joined", now)
+            return {**viewer(connection, user), "joined": circle_id}, start_session(connection, user["id"], token, now)
+
+        match = CIRCLE_ROUTE.fullmatch(path)
+        ensure(match, 404, "not_found", "没有找到这个入口。")
+        ensure(user is not None, 401, "login_required", "请用邀请加入圈子或登录。")
+        circle_id, path = int(match[1]), match[2] or "/"
+        circle = membership(connection, circle_id, user["id"])
+        result = self.circle_route(connection, circle, path, write, user, now, data, parse_qs(target.query))
+        return result, None
+
+    def circle_route(self, connection, circle, path, write, user, now, data, query):
+        circle_id = circle["id"]
+        if path == "/leave" and write:
+            leave_circle(connection, circle, user["id"])
+            tasks.event(connection, circle_id, user["id"], "left", now)
+            return viewer(connection, user)
+        if path == "/invites":
+            membership(connection, circle_id, user["id"], admin=True)
+            if write:
+                tasks.writable(circle)
+                result = issue_invite(connection, circle_id, data, now)
+                tasks.event(connection, circle_id, user["id"], "invite_issued", now)
+                return result
+            return {"invitations": invitation_list(connection, circle_id)}
+        invite = INVITE_ROUTE.fullmatch(path)
+        if invite and write:
+            membership(connection, circle_id, user["id"], admin=True)
+            revoke_invite(connection, circle_id, int(invite[1]))
+            tasks.event(connection, circle_id, user["id"], "invite_revoked", now)
+            return {"ok": True}
+        if path == "/tasks":
+            if write:
+                created = tasks.create(connection, circle, user, data, now)
+                return {"task": tasks.view(connection, created, user, now)}
+            return {"tasks": tasks.browse(connection, circle, user, now, query.get("available") == ["1"])}
+        if path == "/mine" and not write:
+            return tasks.mine(connection, circle, user, now)
+        match = TASK_ROUTE.fullmatch(path)
+        ensure(match, 404, "not_found", "没有找到这个入口。")
+        task = tasks.task_row(connection, circle_id, int(match[1]))
+        action = match[2]
+        if action is None and not write:
+            return {"task": tasks.view(connection, task, user, now)}
+        ensure(write and action is not None, 404, "not_found", "没有找到这个入口。")
+        tasks.writable(circle)
+        if action == "edit":
+            task = tasks.edit(connection, task, circle, user, data, now)
+        elif action == "claim":
+            task = tasks.claim(connection, task, user, data, now)
+        elif action == "submit":
+            task = tasks.submit(connection, task, user, data, now)
+        elif action == "confirm":
+            task = tasks.confirm(connection, task, user, now)
+        else:
+            ensure(False, 404, "not_found", "没有找到这个操作。")
+        return {"task": tasks.view(connection, task, user, now)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    serve = commands.add_parser("serve", help="Run the local pilot service")
+    serve.add_argument("--port", type=int, default=8002)
+    serve.add_argument("--demo", action="store_true")
+    serve.add_argument("--db", type=Path)
+    admin = commands.add_parser("admin", help="Create a private circle and its first administrator")
+    admin.add_argument("--db", type=Path, default=ROOT / ".pilot" / "pilot.sqlite3")
+    admin.add_argument("--circle", required=True)
+    admin.add_argument("--username", required=True)
+    admin.add_argument("--utc-offset", type=int, default=480, help="Minutes east of UTC")
+    args = parser.parse_args()
+    if args.command == "admin":
+        password = getpass.getpass("管理员口令（至少 12 字符）：")
+        if password != getpass.getpass("再次输入口令："):
+            parser.error("两次口令不一致。")
+        store = Store(args.db)
+        try:
+            with store.connection(write=True) as connection:
+                identifier = create_circle(connection, args.username, password, args.circle, args.utc_offset)
+        except Problem as error:
+            parser.error(error.message)
+        print(f"已创建私密圈子 #{identifier}。")
+        return
+    path = args.db or ROOT / ".pilot" / ("demo.sqlite3" if args.demo else "pilot.sqlite3")
+    store = Store(path, demo=args.demo)
+    if args.demo:
+        store.seed()
+    with PilotServer(args.port, store) as server:
+        print(f"Curious Commons V0.3 · http://127.0.0.1:{server.server_port}/", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()
