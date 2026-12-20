@@ -10,18 +10,17 @@
 <body>
   <a class="skip" href="#content">跳到主要内容</a>
   <header class="site-header">
-    <div class="frame topbar">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">CC</span><span>好奇公社<small>Curious Commons</small></span></div>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span>好奇公社<small>Curious Commons</small></span></div>
+    <div class="topbar">
+      <div id="location" class="location" aria-hidden="true"></div>
       <div id="identity" class="identity"></div>
     </div>
   </header>
-  <div id="workspace" class="frame workspace" hidden>
-    <aside class="rail" aria-label="圈子导航">
-      <div id="circle-context" class="circle-context"></div>
-      <nav id="navigation" class="navigation" aria-label="主要导航"></nav>
-    </aside>
-  </div>
-  <main id="content" class="frame content" tabindex="-1" aria-busy="true"><p class="muted">正在打开好奇公社…</p></main>
+  <aside id="workspace" class="rail" aria-label="圈子导航" hidden>
+    <div id="circle-context" class="circle-context"></div>
+    <nav id="navigation" class="navigation" aria-label="主要导航"></nav>
+  </aside>
+  <main id="content" class="content" tabindex="-1" aria-busy="true"><p class="muted">正在打开好奇公社…</p></main>
   <div id="announcement" class="sr-only" role="status" aria-live="polite"></div>
   <noscript><p class="frame">启用 JavaScript 后即可使用私密圈子。</p></noscript>
 </body>

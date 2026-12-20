@@ -16,6 +16,41 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
+const iconPaths = {
+  sprout: 'M12 22V12M12 16C5 16 3 12 3 7c5 0 9 2 9 9ZM12 12c0-6 4-9 9-9 0 5-3 9-9 9Z',
+  compass: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM16 8l-2.5 5.5L8 16l2.5-5.5L16 8Z',
+  plus: 'M12 5v14M5 12h14',
+  person: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m12-14a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
+  wallet: 'M20 8V6a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6m18 6h-5a2 2 0 0 0 0 4h5',
+  inbox: 'M8 6h-3l-3 7v7h20v-7l-3-7h-3M2 13h5l2 3h6l2-3h5M9 3h6M12 3v7',
+  lock: 'M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm2 0V7a4 4 0 0 1 8 0v3m-4 5v2',
+  arrow: 'M5 12h14m-6-6 6 6-6 6',
+  back: 'M19 12H5m6-6-6 6 6 6',
+  chevron: 'm9 6 6 6-6 6',
+  playtest: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm3 17h2',
+  proofread: 'M5 3h10l4 4v14H5V3Zm9 0v5h5M8 12h8m-8 4h6',
+  pitch: 'M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Zm-6-3a6 6 0 0 0 12 0m-6 6v4m-3 0h6',
+  other: 'M5 12h.01M12 12h.01M19 12h.01',
+  clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-16v6l4 2',
+  calendar: 'M4 5h16v16H4V5Zm0 5h16M8 3v4m8-4v4',
+  check: 'm5 12 4 4L19 6',
+};
+
+export function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', iconPaths[name]);
+  svg.append(path);
+  return svg;
+}
+
+export function commonsArt() {
+  return el('img', { className: 'commons-art', src: '/commons-table.webp', alt: '', width: 1536, height: 1024 });
+}
+
 export function button(label, click, style = '', props = {}) {
   return el('button', { type: 'button', className: `button ${style}`, click, ...props }, label);
 }
