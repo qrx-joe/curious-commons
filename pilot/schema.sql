@@ -88,3 +88,18 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE UNIQUE INDEX IF NOT EXISTS one_task_completion ON events(task_id) WHERE kind = 'completed';
 CREATE INDEX IF NOT EXISTS event_circle ON events(circle_id, id);
 CREATE INDEX IF NOT EXISTS event_task_kind ON events(task_id, kind, actor_id);
+
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES tasks(id),
+    reporter_id INTEGER NOT NULL REFERENCES users(id),
+    kind TEXT NOT NULL,
+    note TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    resolved_at INTEGER,
+    UNIQUE (task_id, reporter_id)
+);
+CREATE TABLE IF NOT EXISTS moderation_notes (
+    event_id INTEGER PRIMARY KEY REFERENCES events(id),
+    note TEXT NOT NULL
+);

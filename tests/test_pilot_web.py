@@ -162,3 +162,51 @@ class PilotWebTest(unittest.TestCase):
         self.clock += 23 * 3600
         winner = self.login("betty" if winner is b else "charlie")
         self.assertEqual(winner.call(self.task_path(task) + "/submit", {"body": "迟到的交付"})[0], 409)
+
+    def test_revision_window_and_unanswered_delivery(self):
+        helper = self.join("betty")
+        path = self.task_path(self.publish(deadline="2026-12-20T10:00"))
+        self.assertEqual(helper.call(path + "/claim", {})[0], 200)
+        self.assertEqual(helper.call(path + "/submit", {"body": "入口容易找到。"})[0], 200)
+        self.assertEqual(self.a.call(path + "/revise", {"reason": ""})[0], 400)
+        self.assertEqual(self.a.call(path + "/revise", {"reason": "请补一条优先修改建议。"})[0], 200)
+        self.assertEqual(helper.call(path)[1]["task"]["due"], NOW + 86400)
+        self.clock += 3600
+        self.assertEqual(helper.call(path + "/submit", {"body": "建议提高次级按钮的对比度。"})[0], 200)
+        self.assertEqual(self.a.call(path + "/revise", {"reason": "再次补充"})[0], 409)
+        self.clock += 2 * 86400
+        self.a = self.login("alice")
+        self.assertEqual(self.a.call(path)[1]["task"]["state"], "pending")
+        _, queue = self.a.call(self.root + "/queue")
+        self.assertIn("confirmation_expired", queue["cases"][0]["reasons"])
+        self.assertEqual(self.a.call(path + "/admin_close", {})[0], 400)
+        self.assertEqual(self.a.call(path + "/admin_close", {"reason": "联系后仍未取得确认。"})[0], 200)
+        closed = self.a.call(path)[1]["task"]
+        self.assertEqual(closed["state"], "closed")
+        self.assertIsNone(closed["completion"])
+
+    def test_timeout_reopening_and_private_reports(self):
+        b, c = self.join("betty"), self.join("charlie")
+        task = self.publish(deadline="2026-12-20T10:00")
+        path = self.task_path(task)
+        self.assertEqual(b.call(path + "/claim", {})[0], 200)
+        self.clock += 3600
+        self.assertEqual(b.call(path + "/submit", {"body": "已过期"})[0], 409)
+        self.assertEqual(self.a.call(path + "/admin_release", {"reason": "超时后释放占位。"})[0], 200)
+        self.assertEqual(b.call(path + "/reopen", {"keep_deadline": True})[0], 403)
+        self.assertEqual(self.a.call(path + "/reopen", {"keep_deadline": True})[0], 400)
+        self.assertEqual(self.a.call(path + "/reopen", {"deadline": "2026-12-20T12:00"})[0], 200)
+        self.assertEqual(b.call(path + "/submit", {"body": "旧帮手不可提交"})[0], 403)
+        self.assertEqual(c.call(path + "/claim", {})[0], 200)
+        self.assertEqual(c.call(path + "/abandon", {})[1]["task"]["state"], "reopen")
+        self.assertEqual(self.a.call(path + "/reopen", {"keep_deadline": True})[0], 200)
+        note = "仅举报人及管理员可见的说明"
+        self.assertEqual(b.call(path + "/report", {"kind": "privacy", "note": note})[0], 200)
+        self.assertEqual(b.call(path)[1]["my_report"]["note"], note)
+        self.assertIsNone(c.call(path)[1]["my_report"])
+        self.assertEqual(c.call(self.root + "/queue")[0], 403)
+        self.assertIn(note, str(self.a.call(self.root + "/queue")[1]))
+        self.assertNotIn(note, str(self.a.call(self.root + "/audit")[1]))
+        self.assertEqual(self.a.call(path + "/admin_remove", {"reason": "资料不宜继续流通。"})[0], 200)
+        self.assertNotIn("outcome", c.call(path)[1]["task"])
+        self.assertEqual(c.call(path + "/claim", {})[0], 409)

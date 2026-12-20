@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import tasks
+from . import moderation, tasks
 from .store import (Problem, SESSION_TTL, Store, create_circle, end_session, ensure, issue_invite,
                     invitation_list, leave_circle, login, membership, redeem_invite, revoke_invite,
                     session_user, start_session, viewer)
@@ -27,6 +27,9 @@ STATIC = {
 CIRCLE_ROUTE = re.compile(r"/api/circles/([1-9]\d{0,8})(/.*)?")
 TASK_ROUTE = re.compile(r"/tasks/([1-9]\d{0,8})(?:/([a-z_]+))?")
 INVITE_ROUTE = re.compile(r"/invites/([1-9]\d{0,8})/revoke")
+REPORT_ROUTE = re.compile(r"/reports/([1-9]\d{0,8})/resolve")
+QUEUE_ROUTE = re.compile(r"/queue/([1-9]\d{0,8})")
+PROMOTE_ROUTE = re.compile(r"/members/([1-9]\d{0,8})/promote")
 
 
 class PilotServer(ThreadingHTTPServer):
@@ -132,8 +135,9 @@ class Handler(BaseHTTPRequestHandler):
             return viewer(connection, user), start_session(connection, user["id"], token, now)
         if path == "/api/invites/redeem" and write:
             ensure(not demo, 403, "demo_only", "真实邀请请在试点服务使用。")
-            user, circle_id = redeem_invite(connection, user, data, now)
-            tasks.event(connection, circle_id, user["id"], "joined", now)
+            user, circle_id, joined = redeem_invite(connection, user, data, now)
+            if joined:
+                tasks.event(connection, circle_id, user["id"], "joined", now)
             return {**viewer(connection, user), "joined": circle_id}, start_session(connection, user["id"], token, now)
 
         match = CIRCLE_ROUTE.fullmatch(path)
@@ -171,13 +175,47 @@ class Handler(BaseHTTPRequestHandler):
             return {"tasks": tasks.browse(connection, circle, user, now, query.get("available") == ["1"])}
         if path == "/mine" and not write:
             return tasks.mine(connection, circle, user, now)
+        if path == "/queue" and not write:
+            membership(connection, circle_id, user["id"], admin=True)
+            return moderation.queue(connection, circle_id, now)
+        if path == "/audit" and not write:
+            membership(connection, circle_id, user["id"], admin=True)
+            return moderation.audit(connection, circle_id)
+        queued_task = QUEUE_ROUTE.fullmatch(path)
+        if queued_task and not write:
+            membership(connection, circle_id, user["id"], admin=True)
+            task = tasks.task_row(connection, circle_id, int(queued_task[1]))
+            return moderation.context(connection, task, now)
+        report = REPORT_ROUTE.fullmatch(path)
+        if report and write:
+            membership(connection, circle_id, user["id"], admin=True)
+            return moderation.resolve_report(connection, circle_id, int(report[1]), user, data, now)
+        if path == "/members" and not write:
+            membership(connection, circle_id, user["id"], admin=True)
+            rows = connection.execute(
+                "SELECT m.user_id,u.name,m.role FROM members m JOIN users u ON u.id=m.user_id WHERE m.circle_id=? AND m.active=1 ORDER BY m.user_id",
+                (circle_id,))
+            return {"members": [dict(row) for row in rows]}
+        promote = PROMOTE_ROUTE.fullmatch(path)
+        if promote and write:
+            membership(connection, circle_id, user["id"], admin=True)
+            member_id = int(promote[1])
+            member = membership(connection, circle_id, member_id)
+            if member["role"] != "admin":
+                connection.execute("UPDATE members SET role='admin' WHERE circle_id=? AND user_id=?", (circle_id, member_id))
+                tasks.event(connection, circle_id, user["id"], "admin_granted", now)
+            return {"ok": True}
         match = TASK_ROUTE.fullmatch(path)
         ensure(match, 404, "not_found", "没有找到这个入口。")
         task = tasks.task_row(connection, circle_id, int(match[1]))
         action = match[2]
         if action is None and not write:
-            return {"task": tasks.view(connection, task, user, now)}
+            return {"task": tasks.view(connection, task, user, now), "my_report": moderation.own_report(connection, task, user)}
         ensure(write and action is not None, 404, "not_found", "没有找到这个入口。")
+        if action in ("admin_release", "admin_close", "admin_remove"):
+            membership(connection, circle_id, user["id"], admin=True)
+            task = moderation.process(connection, action.removeprefix("admin_"), task, user, data, now)
+            return {"task": tasks.view(connection, task, user, now)}
         tasks.writable(circle)
         if action == "edit":
             task = tasks.edit(connection, task, circle, user, data, now)
@@ -187,6 +225,16 @@ class Handler(BaseHTTPRequestHandler):
             task = tasks.submit(connection, task, user, data, now)
         elif action == "confirm":
             task = tasks.confirm(connection, task, user, now)
+        elif action == "revise":
+            task = tasks.revise(connection, task, user, data, now)
+        elif action == "abandon":
+            task = tasks.abandon(connection, task, user, now)
+        elif action == "reopen":
+            task = tasks.reopen(connection, task, circle, user, data, now)
+        elif action == "cancel":
+            task = tasks.cancel(connection, task, user, now)
+        elif action == "report":
+            return {"report": moderation.report(connection, task, user, data, now)}
         else:
             ensure(False, 404, "not_found", "没有找到这个操作。")
         return {"task": tasks.view(connection, task, user, now)}

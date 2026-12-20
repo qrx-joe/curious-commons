@@ -231,13 +231,14 @@ def redeem_invite(connection, user, data, now):
         user = connection.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     existing = connection.execute("SELECT active FROM members WHERE circle_id = ? AND user_id = ?",
                                   (invite["circle_id"], user["id"])).fetchone()
-    if existing is None or not existing["active"]:
+    joined = existing is None or not existing["active"]
+    if joined:
         connection.execute(
             """INSERT INTO members VALUES (?, ?, 'member', 1)
                ON CONFLICT(circle_id,user_id) DO UPDATE SET role = 'member', active = 1""",
             (invite["circle_id"], user["id"]))
         connection.execute("UPDATE invitations SET remaining = remaining - 1 WHERE id = ?", (invite["id"],))
-    return user, invite["circle_id"]
+    return user, invite["circle_id"], joined
 
 
 def leave_circle(connection, circle, user_id):

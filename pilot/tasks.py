@@ -183,6 +183,42 @@ def confirm(connection, task, user, now):
     return move(connection, task, user, now, "completed", "completed", pending_since=None)
 
 
+def revise(connection, task, user, data, now):
+    own_task(task, user)
+    ensure(task["state"] == "pending" and not task["revision_used"], 409, "revision_used", "每件小事只能要求补充一次。")
+    reason = text(data.get("reason", ""), "需要补充的原因", 480, True)
+    return move(connection, task, user, now, "revision_requested", "revision", reason="needs_original_criteria",
+                revision_used=1, revision_reason=reason, due=now + DAY, pending_since=None)
+
+
+def unassign(connection, task, user, now, kind, reason=None):
+    return move(connection, task, user, now, kind, "reopen", reason=reason, helper_id=None, due=None,
+                pending_since=None, claim_source=None, revision_reason="")
+
+
+def abandon(connection, task, user, now):
+    current_helper(task, user)
+    ensure(task["state"] in ("claimed", "revision"), 409, "wrong_state", "已交付的任务请联系管理员处理。")
+    return unassign(connection, task, user, now, "helper_left", "voluntary_exit")
+
+
+def reopen(connection, task, circle, user, data, now):
+    own_task(task, user)
+    ensure(task["state"] == "reopen" or (task["state"] == "open" and task["deadline"] <= now),
+           409, "wrong_state", "这个状态下不能重新开放。")
+    until = task["deadline"] if data.get("keep_deadline") is True else deadline(data.get("deadline"), circle)
+    ensure(until is not None and until > now, 400, "invalid_deadline", "请确认原截止仍有效，或选择新的未来截止时间。")
+    return move(connection, task, user, now, "reopened", "open", deadline=until)
+
+
+def cancel(connection, task, user, now):
+    own_task(task, user)
+    if task["state"] == "cancelled":
+        return task
+    ensure(task["state"] == "open", 409, "wrong_state", "领用后的事项请交给管理员处理。")
+    return move(connection, task, user, now, "cancelled", "cancelled")
+
+
 def name_for(connection, circle_id, user_id):
     if user_id is None:
         return None
