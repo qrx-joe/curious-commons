@@ -127,14 +127,30 @@ def create(connection, circle, user, data, now):
     return task_row(connection, circle["id"], task_id)
 
 
+def editable(connection, task):
+    return task["state"] in ("draft", "open") and connection.execute(
+        "SELECT 1 FROM events WHERE task_id=? AND kind='claimed' LIMIT 1", (task["id"],)).fetchone() is None
+
+
+def check_version(task, data, *, required=False):
+    if required or "version" in data:
+        ensure(type(data.get("version")) is int and data["version"] == task["version"],
+               409, "version_changed", "这件小事已有更新，请查看最新进度后再操作。")
+
+
 def edit(connection, task, circle, user, data, now):
     own_task(task, user)
-    ensure(task["state"] in ("draft", "open"), 409, "task_locked", "有人认领后，标题和验收条件已冻结。")
-    ensure(type(data.get("version")) is int and data["version"] == task["version"],
-           409, "version_changed", "任务已更新，请重新打开再编辑。")
+    ensure(editable(connection, task), 409, "task_locked", "有人认领后，标题和验收条件已冻结。")
     values = fields(data, circle, user)
-    ensure(data.get("intent", "draft") in ("draft", "publish"), 400, "invalid_intent", "请选择保存或发布。")
-    publishing = task["state"] == "draft" and data.get("intent") == "publish"
+    intent = data.get("intent", "draft")
+    ensure(intent in ("draft", "publish"), 400, "invalid_intent", "请选择保存或发布。")
+    version = data.get("version")
+    # The response to a successful edit may have been lost. A matching immediate replay adds no event.
+    if (type(version) is int and version == task["version"] - 1 and (intent == "draft" or task["state"] == "open")
+            and all(task[key] == value for key, value in values.items())):
+        return task
+    check_version(task, data, required=True)
+    publishing = task["state"] == "draft" and intent == "publish"
     state = "open" if publishing else task["state"]
     if state == "open":
         check_publish(values, now)
@@ -156,6 +172,7 @@ def claim(connection, task, user, data, now):
     ensure(task["state"] == "open", 409, "already_claimed", "这件小事已经被认领或关闭，已更新可用任务。")
     ensure(task["deadline"] > now, 409, "expired", "已过截止时间，不能再认领。")
     ensure(active_member(connection, task["circle_id"], task["author_id"]), 409, "author_left", "发起者已退出圈子，请等待管理员处理。")
+    check_version(task, data)
     return move(connection, task, user, now, "claimed", "claimed", helper_id=user["id"],
                 due=min(now + DAY, task["deadline"]), claim_source=source(data, user))
 
@@ -171,52 +188,65 @@ def submit(connection, task, user, data, now):
             return task
     ensure(task["state"] in ("claimed", "revision"), 409, "wrong_state", "现在无法提交，请刷新查看任务进度。")
     ensure(task["due"] > now, 409, "expired", "交付期限已过，请联系圈子管理员处理。")
+    check_version(task, data)
     connection.execute("INSERT INTO deliveries(task_id,helper_id,body,link,created_at) VALUES (?,?,?,?,?)",
                        (task["id"], user["id"], body, url, now))
     return move(connection, task, user, now, "delivered", "pending", pending_since=now, due=None)
 
 
-def confirm(connection, task, user, now):
+def confirm(connection, task, user, data, now):
     own_task(task, user)
     if task["state"] == "completed":
         return task
     ensure(task["state"] == "pending", 409, "wrong_state", "请等帮手提交交付后再确认。")
+    check_version(task, data)
     return move(connection, task, user, now, "completed", "completed", pending_since=None)
 
 
 def revise(connection, task, user, data, now):
     own_task(task, user)
     ensure(task["state"] == "pending" and not task["revision_used"], 409, "revision_used", "每件小事只能要求补充一次。")
+    check_version(task, data)
     reason = text(data.get("reason", ""), "需要补充的原因", 480, True)
     return move(connection, task, user, now, "revision_requested", "revision", reason="needs_original_criteria",
                 revision_used=1, revision_reason=reason, due=now + DAY, pending_since=None)
 
 
-def unassign(connection, task, user, now, kind, reason=None):
-    return move(connection, task, user, now, kind, "reopen", reason=reason, helper_id=None, due=None,
-                pending_since=None, claim_source=None, revision_reason="")
+def release_claim(connection, task, user, now):
+    # Retain the final source of the vacated claim for pilot summaries, including an admin correction.
+    if task["claim_source"] is not None:
+        event(connection, task["circle_id"], user["id"], "claim_source_released", now,
+              task_id=task["id"], reason=task["claim_source"])
+    return update_task(connection, task, state="reopen", helper_id=None, due=None, pending_since=None,
+                       claim_source=None, revision_reason="")
 
 
-def abandon(connection, task, user, now):
+def abandon(connection, task, user, data, now):
     current_helper(task, user)
     ensure(task["state"] in ("claimed", "revision"), 409, "wrong_state", "已交付的任务请联系管理员处理。")
-    return unassign(connection, task, user, now, "helper_left", "voluntary_exit")
+    check_version(task, data)
+    after = release_claim(connection, task, user, now)
+    event(connection, task["circle_id"], user["id"], "helper_left", now,
+          task_id=task["id"], before=task["state"], after=after["state"], reason="voluntary_exit")
+    return after
 
 
 def reopen(connection, task, circle, user, data, now):
     own_task(task, user)
     ensure(task["state"] == "reopen" or (task["state"] == "open" and task["deadline"] <= now),
            409, "wrong_state", "这个状态下不能重新开放。")
+    check_version(task, data)
     until = task["deadline"] if data.get("keep_deadline") is True else deadline(data.get("deadline"), circle)
     ensure(until is not None and until > now, 400, "invalid_deadline", "请确认原截止仍有效，或选择新的未来截止时间。")
     return move(connection, task, user, now, "reopened", "open", deadline=until)
 
 
-def cancel(connection, task, user, now):
+def cancel(connection, task, user, data, now):
     own_task(task, user)
     if task["state"] == "cancelled":
         return task
     ensure(task["state"] == "open", 409, "wrong_state", "领用后的事项请交给管理员处理。")
+    check_version(task, data)
     return move(connection, task, user, now, "cancelled", "cancelled")
 
 
@@ -273,6 +303,8 @@ def view(connection, task, user, now, detail=True):
                           revision_used=bool(task["revision_used"]), revision_reason=task["revision_reason"],
                           helper=name_for(connection, task["circle_id"], task["helper_id"]),
                           publish_source=task["publish_source"], in_event=bool(task["in_event"]))
+            if owner:
+                public["editable"] = editable(connection, task)
             completion = connection.execute(
                 "SELECT id, occurred_at FROM events WHERE task_id = ? AND kind = 'completed'", (task["id"],)).fetchone()
             public["completion"] = dict(completion) if completion else None

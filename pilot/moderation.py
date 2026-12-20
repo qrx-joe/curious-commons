@@ -78,8 +78,7 @@ def process(connection, action, task, user, data, now):
         reasons = flags(connection, task, now)
         ensure(before in ("claimed", "revision") and any(item in reasons for item in ("delivery_expired", "helper_left_circle")),
                409, "not_overdue", "交付还在有效期内，且帮手仍在圈子中。")
-        after = tasks.update_task(connection, task, state="reopen", helper_id=None, due=None,
-                                  pending_since=None, claim_source=None, revision_reason="")
+        after = tasks.release_claim(connection, task, user, now)
         kind = "admin_released"
     elif action == "close":
         ensure(before in tasks.ACTIVE, 409, "wrong_state", "任务已经结束。")

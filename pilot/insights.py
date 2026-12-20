@@ -32,16 +32,18 @@ def record(connection, task, data):
 
 def group(row):
     sources = (row["publish_source"], row["claim_source"])
-    if "demo" in sources:
+    if "demo" in sources or row["released_source_rank"] == 2:
         return "demo"
-    return "host" if "host" in sources else "natural"
+    return "host" if "host" in sources or row["released_source_rank"] == 1 else "natural"
 
 
 def summary(connection, circle_id):
     rows = list(connection.execute(
         """SELECT t.id,t.author_id,t.helper_id,t.state,t.publish_source,t.claim_source,t.in_event,t.host_minutes,
                   p.id published_id,p.occurred_at published_at,e.id completed_id,
-                  (SELECT min(occurred_at) FROM events WHERE task_id=t.id AND kind='claimed') first_claim
+                  (SELECT min(occurred_at) FROM events WHERE task_id=t.id AND kind='claimed') first_claim,
+                  (SELECT max(CASE reason_code WHEN 'demo' THEN 2 WHEN 'host' THEN 1 ELSE 0 END)
+                   FROM events WHERE task_id=t.id AND kind='claim_source_released') released_source_rank
            FROM tasks t JOIN events p ON p.task_id=t.id AND p.kind='published'
            LEFT JOIN events e ON e.task_id=t.id AND e.kind='completed'
            WHERE t.circle_id=? ORDER BY p.id""", (circle_id,)))

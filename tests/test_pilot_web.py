@@ -170,6 +170,50 @@ class PilotWebTest(unittest.TestCase):
         winner = self.login("betty" if winner is b else "charlie")
         self.assertEqual(winner.call(self.task_path(task) + "/submit", {"body": "迟到的交付"})[0], 409)
 
+    def test_retries_do_not_apply_to_a_new_task_version(self):
+        b = self.join("betty")
+        draft = self.publish(intent="draft")
+        path = self.task_path(draft)
+        publish = self.payload(version=draft["version"])
+        code, published = self.a.call(path + "/edit", publish)
+        self.assertEqual(code, 200)
+        self.assertEqual(self.a.call(path + "/edit", publish), (200, published))
+        code, claimed = b.call(path + "/claim", {"version": published["task"]["version"]})
+        self.assertEqual(code, 200)
+        submit = {"body": "第一版交付", "version": claimed["task"]["version"]}
+        code, initial = b.call(path + "/submit", submit)
+        self.assertEqual(code, 200)
+        self.assertEqual(b.call(path + "/submit", submit), (200, initial))
+        initial_version = initial["task"]["version"]
+        code, revision = self.a.call(path + "/revise", {"reason": "请补建议", "version": initial_version})
+        self.assertEqual(code, 200)
+        self.assertEqual(b.call(path + "/submit", submit)[1]["error"], "version_changed")
+        code, updated = b.call(path + "/submit", {"body": "第二版交付", "version": revision["task"]["version"]})
+        self.assertEqual(code, 200)
+        self.assertEqual(self.a.call(path + "/confirm", {"version": initial_version})[1]["error"], "version_changed")
+        fresh = {"version": updated["task"]["version"]}
+        code, done = self.a.call(path + "/confirm", fresh)
+        self.assertEqual(code, 200)
+        self.assertEqual(self.a.call(path + "/confirm", fresh), (200, done))
+        self.assertEqual(len(done["task"]["deliveries"]), 2)
+
+    def test_reopening_keeps_original_terms_and_claim_source_history(self):
+        b, c = self.join("betty"), self.join("charlie")
+        for source in ("host", "demo"):
+            with self.subTest(source=source):
+                path = self.task_path(self.publish())
+                self.assertEqual(b.call(path + "/claim", {"source": source})[0], 200)
+                self.assertEqual(b.call(path + "/abandon", {})[0], 200)
+                _, reopened = self.a.call(path + "/reopen", {"keep_deadline": True})
+                self.assertEqual(self.a.call(path + "/edit", self.payload(title="更改验收目标", version=reopened["task"]["version"]))[1].get("error"), "task_locked")
+                self.assertEqual(c.call(path + "/claim", {})[0], 200)
+                self.assertEqual(c.call(path + "/submit", {"body": "按原条件交付"})[0], 200)
+                self.assertEqual(self.a.call(path + "/confirm", {})[0], 200)
+        _, summary = self.a.call(self.root + "/summary")
+        self.assertEqual(summary["demo_excluded"], 1)
+        self.assertEqual(summary["natural"]["requests"], 0)
+        self.assertEqual(summary["host"]["completed"], 1)
+
     def test_revision_window_and_unanswered_delivery(self):
         helper = self.join("betty")
         path = self.task_path(self.publish(deadline="2026-12-20T10:00"))

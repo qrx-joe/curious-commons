@@ -272,15 +272,15 @@ class Handler(BaseHTTPRequestHandler):
         elif action == "submit":
             task = tasks.submit(connection, task, user, data, now)
         elif action == "confirm":
-            task = tasks.confirm(connection, task, user, now)
+            task = tasks.confirm(connection, task, user, data, now)
         elif action == "revise":
             task = tasks.revise(connection, task, user, data, now)
         elif action == "abandon":
-            task = tasks.abandon(connection, task, user, now)
+            task = tasks.abandon(connection, task, user, data, now)
         elif action == "reopen":
             task = tasks.reopen(connection, task, circle, user, data, now)
         elif action == "cancel":
-            task = tasks.cancel(connection, task, user, now)
+            task = tasks.cancel(connection, task, user, data, now)
         elif action == "report":
             return {"report": moderation.report(connection, task, user, data, now)}
         elif action == "thank":
