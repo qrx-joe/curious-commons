@@ -99,10 +99,20 @@ class PilotWebTest(unittest.TestCase):
 
         status, invite = self.a.call(self.root + "/invites", {"uses": 1, "days": 1})
         self.assertEqual(status, 200)
-        self.a.call(self.root + f"/invites/{invite['id']}/revoke", {})
+        check = "/api/invites/status"
+        headers = {"X-Pilot-Invite": invite["token"]}
+        self.assertEqual(guest.call(check)[0], 400)
+        self.assertEqual(guest.call(check, headers=headers), (200, {"available": True}))
+        self.assertEqual(guest.call(check, headers=headers), (200, {"available": True}))
+        self.assertEqual(self.a.call(self.root + "/invites")[1]["invitations"][0]["remaining"], 1)
+        for _ in range(2):
+            self.assertEqual(self.a.call(self.root + f"/invites/{invite['id']}/revoke", {})[0], 200)
+        self.assertEqual(sum(e["kind"] == "invite_revoked" for e in self.a.call(self.root + "/audit")[1]["events"]), 1)
+        self.assertEqual(guest.call(check, headers=headers)[0], 400)
         self.assertEqual(outsider.call("/api/invites/redeem", {"token": invite["token"]})[0], 400)
         _, invite = self.a.call(self.root + "/invites", {"uses": 1, "days": 1})
         self.clock += 86400
+        self.assertEqual(guest.call(check, headers={"X-Pilot-Invite": invite["token"]})[0], 400)
         self.assertIsNone(outsider.call("/api/me")[1]["user"])
         outsider = self.login("dave")
         self.assertEqual(outsider.call("/api/invites/redeem", {"token": invite["token"]})[0], 400)
@@ -255,10 +265,16 @@ class PilotWebTest(unittest.TestCase):
         self.assertEqual(b.call(path + "/report", {"kind": "privacy", "note": note})[0], 200)
         self.assertEqual(b.call(path)[1]["my_report"]["note"], note)
         self.assertIsNone(c.call(path)[1]["my_report"])
+        self.assertEqual(c.call(self.root + "/mine")[1]["reports"], [])
+        self.assertNotIn(note, str(b.call(self.root + "/mine")[1]["reports"]))
         self.assertEqual(c.call(self.root + "/queue")[0], 403)
         self.assertIn(note, str(self.a.call(self.root + "/queue")[1]))
         self.assertNotIn(note, str(self.a.call(self.root + "/audit")[1]))
         self.assertEqual(self.a.call(path + "/admin_remove", {"reason": "资料不宜继续流通。"})[0], 200)
+        report = b.call(self.root + "/mine")[1]["reports"][0]
+        self.assertEqual(report["title"], "已下架的请求")
+        self.assertIsNotNone(report["resolved_at"])
+        self.assertEqual(b.call(path)[1]["my_report"]["note"], note)
         self.assertNotIn("outcome", c.call(path)[1]["task"])
         self.assertEqual(c.call(path + "/claim", {})[0], 409)
 

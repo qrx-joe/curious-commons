@@ -1,16 +1,140 @@
 """Verify the favor board over HTTP on a fresh local instance."""
 
 import json
+import secrets
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from serve import DemoServer
+from pilot.rewards import Rewards
+from pilot.server import PilotServer
+from pilot.store import DAY, Store
+from test_pilot_web import Client
 
 
 class BoardWebTest(unittest.TestCase):
+    def test_pilot_bounty_commits_with_the_task_and_survives_a_new_contract(self):
+        scratch = Path(__file__).resolve().parents[1] / ".pilot"
+        scratch.mkdir(exist_ok=True)
+        now = int(datetime(2026, 12, 20, 1, tzinfo=timezone.utc).timestamp())
+        with TemporaryDirectory(dir=scratch) as folder:
+            store = Store(Path(folder) / "bounty.sqlite3", demo=True, clock=lambda: now)
+            store.seed()
+            with PilotServer(0, store, rewards=Rewards()) as server, ThreadPoolExecutor(1) as pool:
+                pool.submit(server.serve_forever)
+                try:
+                    self.check_pilot_bounty(server)
+                finally:
+                    server.shutdown()
+
+    def check_pilot_bounty(self, server):
+        origin = f"http://127.0.0.1:{server.server_port}"
+        author, helper, third = (Client(origin) for _ in range(3))
+        for client, role in ((author, "a"), (helper, "b"), (third, "c")):
+            self.assertEqual(client.call("/api/demo", {"role": role})[0], 200)
+        root = "/api/circles/1"
+
+        def balance(client, value, receipts=()):
+            self.assertEqual(client.call(root + "/wallet"), (200, {"balance": value, "receipts": list(receipts)}))
+
+        def write(client, endpoint, data):
+            status, result = client.call(root + endpoint, data)
+            self.assertEqual(status, 200, result)
+            return result["task"]
+
+        data = {"request_key": secrets.token_hex(16), "intent": "publish", "title": "试玩 V0.3",
+                "outcome": "指出一个卡点", "criteria": "交付一条可复现的反馈", "minutes": 15,
+                "deadline": "2026-12-20T11:00", "reward": 11}
+        self.assertEqual(author.call(root + "/tasks", data)[1]["error"], "insufficient_credits")
+        self.assertEqual(author.call(root + "/tasks")[1]["tasks"], [])
+        balance(author, 10)
+        task = write(author, "/tasks", {**data, "reward": 5})
+        self.assertEqual(write(author, "/tasks", {**data, "reward": 5})["id"], task["id"])
+        path = f"/tasks/{task['id']}"
+        balance(author, 5)
+        task = write(helper, path + "/claim", {"version": task["version"]})
+        self.assertEqual(third.call(root + path + "/submit", {"body": "冒领"})[0], 403)
+        task = write(helper, path + "/submit", {"version": task["version"], "body": "私密内容" * 100})
+        balance(helper, 10)
+        self.assertEqual(helper.call(root + path + "/settle_reward", {"version": task["version"]})[1]["error"], "confirmation_open")
+        self.assertEqual(helper.call(root + path + "/confirm", {"version": task["version"]})[0], 403)
+        complete = write(author, path + "/confirm", {"version": task["version"]})
+        self.assertEqual(write(author, path + "/confirm", {"version": task["version"]})["completion"], complete["completion"])
+        receipt = {"task": task["id"], "title": data["title"], "reward": 5}
+        balance(helper, 15, [receipt])
+        balance(third, 10)
+        server.rewards = Rewards()
+        balance(helper, 15, [receipt])
+        refund = write(helper, "/tasks", {**data, "request_key": secrets.token_hex(16), "reward": 12})
+        balance(helper, 3, [receipt])
+        write(helper, f"/tasks/{refund['id']}/cancel", {"version": refund["version"]})
+        balance(helper, 15, [receipt])
+        next_task = write(helper, "/tasks", {**data, "request_key": secrets.token_hex(16), "reward": 5})
+        next_path = f"/tasks/{next_task['id']}"
+        next_task = write(third, next_path + "/claim", {"version": next_task["version"]})
+        next_task = write(third, next_path + "/submit", {"version": next_task["version"], "body": "完成校对"})
+        later = server.store.clock() + DAY
+        server.store.clock = lambda: later
+        self.assertEqual(third.call("/api/demo", {"role": "c"})[0], 200)
+        write(third, next_path + "/settle_reward", {"version": next_task["version"]})
+        balance(third, 15, [{"task": next_task["id"], "title": data["title"], "reward": 5}])
+
+    def test_demo_wallet_reads_only_the_signed_in_role_and_settled_rewards(self):
+        scratch = Path(__file__).resolve().parents[1] / ".pilot"
+        scratch.mkdir(exist_ok=True)
+        with TemporaryDirectory(dir=scratch) as folder, DemoServer(0) as board:
+            store = Store(Path(folder) / "wallet.db", demo=True)
+            store.seed()
+            with PilotServer(0, store, board.server_port) as pilot, ThreadPoolExecutor(2) as pool:
+                pool.submit(board.serve_forever)
+                pool.submit(pilot.serve_forever)
+                try:
+                    self.check_wallet(f"http://{board.authority}", f"http://127.0.0.1:{pilot.server_port}")
+                finally:
+                    pilot.shutdown()
+                    board.shutdown()
+
+    def check_wallet(self, board_origin, pilot_origin):
+        board = Client(board_origin)
+        wallet = Client(pilot_origin)
+        path = "/api/circles/1/wallet"
+        self.assertEqual(wallet.call(path)[0], 401)
+        _, initial = board.call("/api/board")
+
+        def action(role, name, **fields):
+            status, result = board.call("/api/board/action", {
+                "role": role, "action": name, "session": initial["session"], **fields,
+            })
+            self.assertEqual(status, 200, result)
+            return result
+
+        def expect(balance, receipts):
+            self.assertEqual(wallet.call(path), (200, {
+                "balance": balance, "receipts": receipts, "board_url": board_origin + "/board.html",
+            }))
+
+        _, member_b = wallet.call("/api/demo", {"role": "b"})
+        expect(10, [])
+        title = "试玩并反馈"
+        task = action("A", "publish", title=title, reward=5)["result"]["task"]
+        action("B", "claim", task=task)
+        action("B", "submit", task=task, note="已提交试玩反馈")
+        expect(10, [])
+        action("A", "confirm", task=task)
+        expect(15, [{"task": task, "title": title, "reward": 5}])
+        self.assertEqual(wallet.call("/api/demo", {"role": "a"})[0], 200)
+        self.assertEqual(wallet.call(path, headers={"X-Pilot-Viewer": str(member_b["user"]["id"])})[0], 409)
+        expect(5, [])
+        self.assertEqual(board.call("/api/board/restart", {"session": initial["session"]})[0], 200)
+        self.assertEqual(wallet.call("/api/demo", {"role": "b"})[0], 200)
+        expect(10, [])
+
     def test_favors_share_one_ledger_without_touching_the_single_task_demo(self):
         with DemoServer(0) as server:
             worker = Thread(target=server.serve_forever, daemon=True)

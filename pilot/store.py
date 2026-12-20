@@ -214,19 +214,27 @@ def invitation_list(connection, circle_id):
 
 
 def revoke_invite(connection, circle_id, identifier):
-    changed = connection.execute("UPDATE invitations SET revoked = 1 WHERE circle_id = ? AND id = ?",
+    changed = connection.execute("UPDATE invitations SET revoked = 1 WHERE circle_id = ? AND id = ? AND revoked = 0",
                                  (circle_id, identifier)).rowcount
-    ensure(changed, 404, "not_found", "没有找到这条邀请。")
+    if not changed:
+        ensure(connection.execute("SELECT 1 FROM invitations WHERE circle_id = ? AND id = ?",
+                                  (circle_id, identifier)).fetchone(), 404, "not_found", "没有找到这条邀请。")
+    return bool(changed)
 
 
-def redeem_invite(connection, user, data, now):
-    token = data.get("token")
-    ensure(valid_token(token), 400, "invalid_invite", "邀请无效、过期或已用完。")
+def available_invite(connection, token, now):
+    message = "邀请无效、已撤销、已过期或已用完，请向管理员索取新邀请。"
+    ensure(valid_token(token), 400, "invalid_invite", message)
     invite = connection.execute(
         """SELECT i.* FROM invitations i JOIN circles c ON c.id = i.circle_id
            WHERE i.digest = ? AND i.expires > ? AND i.remaining > 0 AND i.revoked = 0 AND c.ended_at IS NULL""",
         (digest(token), now)).fetchone()
-    ensure(invite is not None, 400, "invalid_invite", "邀请无效、过期或已用完。")
+    ensure(invite is not None, 400, "invalid_invite", message)
+    return invite
+
+
+def redeem_invite(connection, user, data, now):
+    invite = available_invite(connection, data.get("token"), now)
     if user is None:
         username, password = credentials(data)
         name = text(data.get("name"), "圈内昵称", 32, True)

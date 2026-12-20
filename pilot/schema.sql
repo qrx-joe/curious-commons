@@ -65,6 +65,10 @@ CREATE TABLE IF NOT EXISTS tasks (
     UNIQUE (circle_id, author_id, request_key)
 );
 CREATE INDEX IF NOT EXISTS task_circle_state_due ON tasks(circle_id, state, deadline);
+CREATE TABLE IF NOT EXISTS demo_bounties (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id),
+    reward INTEGER NOT NULL CHECK (reward BETWEEN 1 AND 30)
+);
 CREATE TABLE IF NOT EXISTS deliveries (
     id INTEGER PRIMARY KEY,
     task_id INTEGER NOT NULL REFERENCES tasks(id),

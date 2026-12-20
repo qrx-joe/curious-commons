@@ -102,7 +102,20 @@ def writable(circle):
     ensure(circle["ended_at"] is None, 409, "circle_ended", "这个圈子的试点已结束。")
 
 
-def create(connection, circle, user, data, now):
+def bounty(connection, task_id):
+    row = connection.execute("SELECT reward FROM demo_bounties WHERE task_id = ?", (task_id,)).fetchone()
+    return row["reward"] if row else 0
+
+
+def set_bounty(connection, task_id, reward):
+    if reward:
+        connection.execute("""INSERT INTO demo_bounties VALUES (?,?)
+                              ON CONFLICT(task_id) DO UPDATE SET reward=excluded.reward""", (task_id, reward))
+    else:
+        connection.execute("DELETE FROM demo_bounties WHERE task_id = ?", (task_id,))
+
+
+def create(connection, circle, user, data, now, reward=0):
     writable(circle)
     key = data.get("request_key")
     ensure(isinstance(key, str) and KEY.fullmatch(key), 400, "request_key", "缺少提交编号，请刷新后再试。")
@@ -122,12 +135,16 @@ def create(connection, circle, user, data, now):
     task_id = connection.execute(
         f"INSERT INTO tasks(circle_id,author_id,request_key,state,created_at,{columns}) VALUES (?,?,?,?,?,{placeholders})",
         (circle["id"], user["id"], key, state, now, *values.values())).lastrowid
+    if reward:
+        set_bounty(connection, task_id, reward)
     event(connection, circle["id"], user["id"], "published" if state == "open" else "draft_saved",
           now, task_id=task_id, after=state)
     return task_row(connection, circle["id"], task_id)
 
 
 def editable(connection, task):
+    if task["state"] == "open" and bounty(connection, task["id"]):
+        return False
     return task["state"] in ("draft", "open") and connection.execute(
         "SELECT 1 FROM events WHERE task_id=? AND kind='claimed' LIMIT 1", (task["id"],)).fetchone() is None
 
@@ -138,22 +155,28 @@ def check_version(task, data, *, required=False):
                409, "version_changed", "这件小事已有更新，请查看最新进度后再操作。")
 
 
-def edit(connection, task, circle, user, data, now):
+def edit(connection, task, circle, user, data, now, reward=None):
     own_task(task, user)
-    ensure(editable(connection, task), 409, "task_locked", "有人认领后，标题和验收条件已冻结。")
+    previous_reward = bounty(connection, task["id"])
+    reward = previous_reward if reward is None else reward
     values = fields(data, circle, user)
     intent = data.get("intent", "draft")
     ensure(intent in ("draft", "publish"), 400, "invalid_intent", "请选择保存或发布。")
     version = data.get("version")
     # The response to a successful edit may have been lost. A matching immediate replay adds no event.
-    if (type(version) is int and version == task["version"] - 1 and (intent == "draft" or task["state"] == "open")
+    if (type(version) is int and version == task["version"] - 1 and task["state"] in ("draft", "open")
+            and (intent == "draft" or task["state"] == "open") and reward == previous_reward
             and all(task[key] == value for key, value in values.items())):
         return task
+    ensure(editable(connection, task), 409, "task_locked", "已认领或已托管悬赏的请求不能修改。")
+    ensure(task["state"] == "draft" or reward == previous_reward, 409, "task_locked", "悬赏金额只能在发布前设置。")
     check_version(task, data, required=True)
     publishing = task["state"] == "draft" and intent == "publish"
     state = "open" if publishing else task["state"]
     if state == "open":
         check_publish(values, now)
+    if reward != previous_reward:
+        set_bounty(connection, task["id"], reward)
     return move(connection, task, user, now, "published" if publishing else "edited", state, **values)
 
 
@@ -203,6 +226,16 @@ def confirm(connection, task, user, data, now):
     return move(connection, task, user, now, "completed", "completed", pending_since=None)
 
 
+def settle_reward(connection, task, user, data, now):
+    current_helper(task, user)
+    if task["state"] == "completed":
+        return task
+    ensure(task["state"] == "pending" and task["pending_since"] + DAY <= now,
+           409, "confirmation_open", "须在交付满 24 小时后才能领取逾期悬赏。")
+    check_version(task, data)
+    return move(connection, task, user, now, "completed", "completed", pending_since=None)
+
+
 def revise(connection, task, user, data, now):
     own_task(task, user)
     ensure(task["state"] == "pending" and not task["revision_used"], 409, "revision_used", "每件小事只能要求补充一次。")
@@ -238,6 +271,8 @@ def reopen(connection, task, circle, user, data, now):
     check_version(task, data)
     until = task["deadline"] if data.get("keep_deadline") is True else deadline(data.get("deadline"), circle)
     ensure(until is not None and until > now, 400, "invalid_deadline", "请确认原截止仍有效，或选择新的未来截止时间。")
+    if bounty(connection, task["id"]):
+        ensure(until == task["deadline"], 409, "bounty_deadline", "悬赏须沿用托管时的截止时间。")
     return move(connection, task, user, now, "reopened", "open", deadline=until)
 
 
@@ -245,7 +280,9 @@ def cancel(connection, task, user, data, now):
     own_task(task, user)
     if task["state"] == "cancelled":
         return task
-    ensure(task["state"] == "open", 409, "wrong_state", "领用后的事项请交给管理员处理。")
+    refundable = bounty(connection, task["id"]) and (
+        task["state"] == "reopen" or (task["state"] == "claimed" and task["deadline"] <= now))
+    ensure(task["state"] == "open" or refundable, 409, "wrong_state", "任务当前无法取消。")
     check_version(task, data)
     return move(connection, task, user, now, "cancelled", "cancelled")
 
@@ -284,6 +321,9 @@ def view(connection, task, user, now, detail=True):
     ensure(state != "draft" or owner, 404, "not_found", "没有找到这件小事。")
     public = {key: task[key] for key in ("id", "state", "title", "outcome", "criteria", "category", "minutes", "deadline", "version")}
     public.update(own=owner, helping=helper, demo=task["publish_source"] == "demo")
+    reward = bounty(connection, task["id"]) if public["demo"] else 0
+    if reward:
+        public["reward"] = reward
     if state == "removed":
         return {"id": task["id"], "state": state, "title": "已下架的请求", "own": owner, "helping": helper}
     public["author"] = name_for(connection, task["circle_id"], task["author_id"])
@@ -305,6 +345,8 @@ def view(connection, task, user, now, detail=True):
                           publish_source=task["publish_source"], in_event=bool(task["in_event"]))
             if owner:
                 public["editable"] = editable(connection, task)
+            if reward and helper and state == "pending":
+                public["settle_at"] = task["pending_since"] + DAY
             completion = connection.execute(
                 "SELECT id, occurred_at FROM events WHERE task_id = ? AND kind = 'completed'", (task["id"],)).fetchone()
             public["completion"] = dict(completion) if completion else None

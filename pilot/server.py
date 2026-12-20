@@ -10,8 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import cards, insights, moderation, tasks
-from .store import (DAY, Problem, SESSION_TTL, Store, create_circle, end_session, ensure, issue_invite,
+from . import cards, insights, moderation, tasks, wallet
+from .store import (DAY, Problem, SESSION_TTL, Store, available_invite, create_circle, end_session, ensure, integer, issue_invite,
                     invitation_list, leave_circle, login, membership, redeem_invite, revoke_invite,
                     session_user, start_session, viewer)
 
@@ -25,6 +25,7 @@ STATIC = {
     "/ui.js": (ROOT / "pilot" / "web" / "ui.js", "text/javascript; charset=utf-8"),
     "/requests.js": (ROOT / "pilot" / "web" / "requests.js", "text/javascript; charset=utf-8"),
     "/admin.js": (ROOT / "pilot" / "web" / "admin.js", "text/javascript; charset=utf-8"),
+    "/commons-table.webp": (ROOT / "pilot" / "web" / "commons-table.webp", "image/webp"),
     "/commons.webp": (ROOT / "web" / "assets" / "mutual-aid.webp", "image/webp"),
     "/shared.css": (ROOT / "web" / "styles.css", "text/css; charset=utf-8"),
 }
@@ -37,9 +38,11 @@ PROMOTE_ROUTE = re.compile(r"/members/([1-9]\d{0,8})/promote")
 
 
 class PilotServer(ThreadingHTTPServer):
-    def __init__(self, port, store):
+    def __init__(self, port, store, favor_board_port=8000, rewards=None):
         super().__init__(("127.0.0.1", port), Handler)
         self.store = store
+        self.favor_board_port = favor_board_port
+        self.rewards = rewards
         self.cookie = "cc_pilot_demo" if store.demo else "cc_pilot"
         self.next_cleanup = store.clock() + 3600
 
@@ -136,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
         path = target.path
         demo = self.server.store.demo
         if path == "/api/me" and not write:
-            return {**viewer(connection, user), "demo_server": demo}, None
+            return {**viewer(connection, user), "demo_server": demo, "reward_tasks": bool(self.server.rewards)}, None
         if path == "/api/login" and write:
             ensure(not demo, 403, "demo_only", "请选择一个演示身份。")
             user = login(connection, data)
@@ -147,7 +150,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/demo" and write:
             ensure(demo and data.get("role") in ("a", "b", "c"), 403, "demo_only", "演示身份只在演示服务可用。")
             user = connection.execute("SELECT * FROM users WHERE username = ? AND demo = 1", (f"demo-{data['role']}",)).fetchone()
-            return viewer(connection, user), start_session(connection, user["id"], token, now)
+            result = {**viewer(connection, user), "reward_tasks": bool(self.server.rewards)}
+            return result, start_session(connection, user["id"], token, now)
+        if path == "/api/invites/status" and not write:
+            ensure(not demo, 403, "demo_only", "真实邀请请在试点服务使用。")
+            available_invite(connection, self.headers.get("X-Pilot-Invite"), now)
+            return {"available": True}, None
         if path == "/api/invites/redeem" and write:
             ensure(not demo, 403, "demo_only", "真实邀请请在试点服务使用。")
             user, circle_id, joined = redeem_invite(connection, user, data, now)
@@ -165,8 +173,23 @@ class Handler(BaseHTTPRequestHandler):
         result = self.circle_route(connection, circle, path, write, user, now, data, parse_qs(target.query))
         return result, None
 
+    def require_rewards(self, user):
+        ensure(user["demo"] and self.server.rewards is not None, 409, "rewards_disabled", "请在 V0.3 本地积分演示中操作悬赏。")
+
+    def reward_amount(self, user, data, default=0):
+        reward = integer(data.get("reward", default), "悬赏积分（0–30 分）", 0, 30)
+        if reward:
+            self.require_rewards(user)
+        return reward
+
     def circle_route(self, connection, circle, path, write, user, now, data, query):
         circle_id = circle["id"]
+        if path == "/wallet" and not write:
+            if self.server.rewards is not None:
+                return self.server.rewards.read(connection, circle_id, user)
+            ensure(connection.execute("SELECT 1 FROM demo_bounties LIMIT 1").fetchone() is None,
+                   409, "rewards_disabled", "请开启 V0.3 本地积分演示查看这个账本。")
+            return wallet.read(self.server.favor_board_port, user)
         if path == "/leave" and write:
             leave_circle(connection, circle, user["id"])
             tasks.event(connection, circle_id, user["id"], "left", now)
@@ -182,16 +205,19 @@ class Handler(BaseHTTPRequestHandler):
         invite = INVITE_ROUTE.fullmatch(path)
         if invite and write:
             membership(connection, circle_id, user["id"], admin=True)
-            revoke_invite(connection, circle_id, int(invite[1]))
-            tasks.event(connection, circle_id, user["id"], "invite_revoked", now)
+            if revoke_invite(connection, circle_id, int(invite[1])):
+                tasks.event(connection, circle_id, user["id"], "invite_revoked", now)
             return {"ok": True}
         if path == "/tasks":
             if write:
-                created = tasks.create(connection, circle, user, data, now)
+                reward = self.reward_amount(user, data)
+                created = tasks.create(connection, circle, user, data, now, reward)
+                if reward and created["state"] == "open":
+                    self.server.rewards.validate(connection)
                 return {"task": tasks.view(connection, created, user, now)}
             return {"tasks": tasks.browse(connection, circle, user, now, query.get("available") == ["1"])}
         if path == "/mine" and not write:
-            return tasks.mine(connection, circle, user, now)
+            return {**tasks.mine(connection, circle, user, now), "reports": moderation.my_reports(connection, circle_id, user)}
         if path == "/offers" and not write:
             return {"offers": cards.list_offers(connection, circle, query.get("category", [None])[0], now),
                     "own": cards.own_offer(connection, circle, user)}
@@ -250,9 +276,13 @@ class Handler(BaseHTTPRequestHandler):
                 result["pilot"] = {key: task[key] for key in ("publish_source", "claim_source", "in_event", "host_minutes")}
             return result
         ensure(write and action is not None, 404, "not_found", "没有找到这个入口。")
+        reward = tasks.bounty(connection, task["id"])
+        previous_version = task["version"]
         if action in ("admin_release", "admin_close", "admin_remove"):
             membership(connection, circle_id, user["id"], admin=True)
             tasks.writable(circle)
+            ensure(not reward or task["state"] not in tasks.ACTIVE, 409, "bounty_locked",
+                   "悬赏仍在托管中，请由任务双方按悬赏规则处理。")
             task = moderation.process(connection, action.removeprefix("admin_"), task, user, data, now)
             return {"task": tasks.view(connection, task, user, now)}
         if action == "pilot_record":
@@ -265,14 +295,21 @@ class Handler(BaseHTTPRequestHandler):
         if action == "withdraw_thanks":
             return {"thanks": cards.withdraw_thanks(connection, task, user, now)}
         tasks.writable(circle)
+        if reward and action in ("edit", "claim", "submit", "confirm", "revise", "abandon", "reopen", "cancel", "settle_reward"):
+            self.require_rewards(user)
+            ensure(action != "revise", 409, "bounty_locked", "悬赏任务提交后进入确认和结算。")
         if action == "edit":
-            task = tasks.edit(connection, task, circle, user, data, now)
+            reward = self.reward_amount(user, data, reward)
+            task = tasks.edit(connection, task, circle, user, data, now, reward)
         elif action == "claim":
             task = tasks.claim(connection, task, user, data, now)
         elif action == "submit":
             task = tasks.submit(connection, task, user, data, now)
         elif action == "confirm":
             task = tasks.confirm(connection, task, user, data, now)
+        elif action == "settle_reward":
+            ensure(reward, 409, "wrong_state", "这件任务没有演示悬赏。")
+            task = tasks.settle_reward(connection, task, user, data, now)
         elif action == "revise":
             task = tasks.revise(connection, task, user, data, now)
         elif action == "abandon":
@@ -287,6 +324,8 @@ class Handler(BaseHTTPRequestHandler):
             return {"thanks": cards.thank(connection, task, user, data, now)}
         else:
             ensure(False, 404, "not_found", "没有找到这个操作。")
+        if reward and task["state"] != "draft" and task["version"] != previous_version:
+            self.server.rewards.validate(connection)
         return {"task": tasks.view(connection, task, user, now)}
 
 
@@ -297,6 +336,9 @@ def main():
     serve.add_argument("--port", type=int, default=8002)
     serve.add_argument("--demo", action="store_true")
     serve.add_argument("--db", type=Path)
+    ledger = serve.add_mutually_exclusive_group()
+    ledger.add_argument("--favor-board-port", type=int, default=8000, help="Port of the read-only legacy board")
+    ledger.add_argument("--with-favor-board", action="store_true", help="Enable integrated demo rewards with Titanoboa")
     admin = commands.add_parser("admin", help="Create a private circle and its first administrator")
     admin.add_argument("--db", type=Path, default=ROOT / ".pilot" / "pilot.sqlite3")
     admin.add_argument("--circle", required=True)
@@ -320,13 +362,26 @@ def main():
             parser.error(error.message)
         print(f"已创建私密圈子 #{identifier}。")
         return
+    if not 1 <= args.favor_board_port <= 65535:
+        parser.error("--favor-board-port must be between 1 and 65535")
+    rewards = None
+    if args.with_favor_board:
+        if not args.demo:
+            parser.error("--with-favor-board requires --demo")
+        try:
+            from .rewards import Rewards
+        except ModuleNotFoundError as error:
+            if error.name != "boa":
+                raise
+            parser.error("--with-favor-board requires Titanoboa and Vyper. See README.md.")
+        rewards = Rewards()
     path = args.db or ROOT / ".pilot" / ("demo.sqlite3" if args.demo else "pilot.sqlite3")
     store = Store(path, demo=args.demo)
     if args.demo:
         store.seed()
         tasks.seed_example(store)
     insights.purge_due(store)
-    with PilotServer(args.port, store) as server:
+    with PilotServer(args.port, store, args.favor_board_port, rewards) as server:
         print(f"Curious Commons V0.3 · http://127.0.0.1:{server.server_port}/", flush=True)
         try:
             server.serve_forever()

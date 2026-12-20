@@ -83,12 +83,15 @@ def __init__(
 
 
 @external
-def publish(title: String[64], reward: uint256) -> uint256:
+def publish(title: String[64], reward: uint256, deadline: uint256 = 0) -> uint256:
     # The reward leaves the requester's balance now and waits in the task until the task ends.
     assert self.members[msg.sender], "not a member"
     assert len(title) > 0, "title required"
     assert reward > 0, "reward required"
     assert self.balance_of[msg.sender] >= reward, "insufficient credits"
+    latest: uint256 = block.timestamp + recruit_window
+    until: uint256 = latest if deadline == 0 else deadline
+    assert block.timestamp < until and until <= latest, "invalid deadline"
 
     task_id: uint256 = self.task_count
     self.balance_of[msg.sender] -= reward
@@ -98,7 +101,7 @@ def publish(title: String[64], reward: uint256) -> uint256:
         helper=empty(address),
         reward=reward,
         status=OPEN,
-        deadline=block.timestamp + recruit_window,
+        deadline=until,
         submitted_at=0,
         title=title,
         note=empty(String[96]),

@@ -47,6 +47,15 @@ def own_report(connection, task, user):
     return dict(row) if row else None
 
 
+def my_reports(connection, circle_id, user):
+    rows = connection.execute(
+        """SELECT r.task_id, r.kind, r.created_at, r.resolved_at,
+                  CASE WHEN t.state = 'removed' THEN '已下架的请求' ELSE t.title END AS title
+           FROM reports r JOIN tasks t ON t.id = r.task_id
+           WHERE t.circle_id = ? AND r.reporter_id = ? ORDER BY r.created_at DESC, r.id DESC""", (circle_id, user["id"]))
+    return [dict(row) for row in rows]
+
+
 def queue(connection, circle_id, now):
     candidates = connection.execute(
         "SELECT * FROM tasks WHERE circle_id = ? AND state IN ('open','claimed','pending','revision','reopen') ORDER BY deadline,id",
@@ -56,9 +65,11 @@ def queue(connection, circle_id, now):
         reasons = flags(connection, task, now)
         if reasons:
             cases.append({"id": task["id"], "title": task["title"], "state": task["state"], "reasons": reasons,
-                          "deadline": task["deadline"], "due": task["due"], "pending_since": task["pending_since"]})
+                          "deadline": task["deadline"], "due": task["due"], "pending_since": task["pending_since"],
+                          "bounty": bool(tasks.bounty(connection, task["id"]))})
     reports = connection.execute(
         """SELECT r.id, r.task_id, r.kind, r.note, r.created_at, t.state,
+                  EXISTS(SELECT 1 FROM demo_bounties b WHERE b.task_id = t.id) AS bounty,
                   CASE WHEN t.state = 'removed' THEN '已下架的请求' ELSE t.title END AS title
            FROM reports r JOIN tasks t ON t.id = r.task_id
            WHERE t.circle_id = ? AND r.resolved_at IS NULL ORDER BY r.created_at, r.id""", (circle_id,))
