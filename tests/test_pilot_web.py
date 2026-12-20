@@ -110,8 +110,14 @@ class PilotWebTest(unittest.TestCase):
         member = self.join("betty")
         self.assertEqual(member.call(path)[0], 200)
         self.assertEqual(member.call(self.root + "/invites")[0], 403)
+        self.assertEqual(member.call(path, headers={"X-Pilot-Viewer": "999"})[1]["error"], "viewer_changed")
+        abandoned = self.task_path(self.publish(member))
         self.assertEqual(member.call(self.root + "/leave", {})[0], 200)
         self.assertEqual(member.call(path)[0], 403)
+        self.assertFalse(self.a.call(abandoned)[1]["task"]["claimable"])
+        self.assertEqual(self.a.call(abandoned + "/claim", {})[1]["error"], "author_left")
+        self.assertEqual(self.a.call(self.root + "/tasks?available=1")[1]["tasks"], [])
+        self.assertIn("author_left", self.a.call(self.root + "/queue")[1]["cases"][0]["reasons"])
 
     def test_private_fulfilment_and_retry(self):
         helper = self.join("betty")
@@ -267,10 +273,10 @@ class PilotWebTest(unittest.TestCase):
         self.assertEqual(b.call(self.root + "/summary")[0], 403)
         self.assertEqual(self.a.call(first + "/thank", {"body": "试点私密感谢"})[0], 200)
         self.assertEqual(c.call(first + "/report", {"kind": "other", "note": "试点私密举报"})[0], 200)
-        self.assertEqual(self.a.call(self.root + "/end", {"confirmed": True})[1]["purge_after"], NOW + 30 * DAY)
+        self.assertEqual(self.a.call(self.root + "/end", {"confirmed": True})[1]["purge_after"], NOW + 29 * DAY)
         self.assertEqual(self.a.call(first + "/admin_remove", {"reason": "试点结束后再写入"})[0], 409)
         self.assertEqual(purge_due(self.store), 0)
-        self.clock += 30 * DAY
+        self.clock += 29 * DAY
         purge_due(self.store)
         self.assertEqual(purge_due(self.store), 0)
         result = self.login("alice").call(first)[1]

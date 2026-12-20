@@ -131,6 +131,11 @@ def membership(connection, circle_id, user_id, admin=False):
     return row
 
 
+def active_member(connection, circle_id, user_id):
+    return connection.execute("SELECT 1 FROM members WHERE circle_id = ? AND user_id = ? AND active = 1",
+                              (circle_id, user_id)).fetchone() is not None
+
+
 def circle_summary(circle):
     return {key: circle[key] for key in ("id", "name", "utc_offset", "role", "ended_at")}
 

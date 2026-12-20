@@ -207,7 +207,7 @@ class Handler(BaseHTTPRequestHandler):
             ensure(not user["demo"], 409, "demo_only", "演示圈子不会结束试点。")
             ensure(data.get("confirmed") is True, 400, "confirm_end", "请明确确认结束试点。")
             insights.end_trial(connection, circle, user, now)
-            return {"purge_after": (circle["ended_at"] if circle["ended_at"] is not None else now) + 30 * DAY}
+            return {"purge_after": (circle["ended_at"] if circle["ended_at"] is not None else now) + insights.PURGE_AFTER}
         if path == "/queue" and not write:
             membership(connection, circle_id, user["id"], admin=True)
             return moderation.queue(connection, circle_id, now)

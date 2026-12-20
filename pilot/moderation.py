@@ -1,15 +1,10 @@
 """Private reports, exception queues, and bounded administrator actions."""
 
 from . import tasks
-from .store import DAY, ensure, text
+from .store import DAY, active_member, ensure, text
 
 
 REPORT_KINDS = ("privacy", "scope", "missed", "other")
-
-
-def is_active(connection, circle_id, user_id):
-    return connection.execute("SELECT 1 FROM members WHERE circle_id = ? AND user_id = ? AND active = 1",
-                              (circle_id, user_id)).fetchone() is not None
 
 
 def flags(connection, task, now):
@@ -23,9 +18,9 @@ def flags(connection, task, now):
         reasons.append("delivery_expired")
     if state == "pending" and task["pending_since"] <= now - 2 * DAY:
         reasons.append("confirmation_expired")
-    if not is_active(connection, task["circle_id"], task["author_id"]):
+    if not active_member(connection, task["circle_id"], task["author_id"]):
         reasons.append("author_left")
-    if task["helper_id"] and not is_active(connection, task["circle_id"], task["helper_id"]):
+    if task["helper_id"] and not active_member(connection, task["circle_id"], task["helper_id"]):
         reasons.append("helper_left_circle")
     return reasons
 

@@ -6,6 +6,10 @@ from . import tasks
 from .store import DAY, ensure, integer
 
 
+# A running service gets a full day of scheduling margin before the 30-day retention limit.
+PURGE_AFTER = 29 * DAY
+
+
 def record(connection, task, data):
     minutes = integer(data.get("host_minutes"), "主持人投入分钟数", 0, 1440)
     in_event = data.get("in_event", bool(task["in_event"]))
@@ -96,7 +100,7 @@ def purge_due(store):
     with store.connection(write=True) as connection:
         circles = connection.execute(
             """SELECT id FROM circles WHERE ended_at <= ? AND NOT EXISTS
-               (SELECT 1 FROM app_settings WHERE name='purged:' || circles.id)""", (now - 30 * DAY,)).fetchall()
+               (SELECT 1 FROM app_settings WHERE name='purged:' || circles.id)""", (now - PURGE_AFTER,)).fetchall()
         for circle in circles:
             identifier = circle["id"]
             task_ids = "SELECT id FROM tasks WHERE circle_id=?"

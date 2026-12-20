@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
-from .store import DAY, ensure, text
+from .store import DAY, active_member, ensure, text
 
 
 CATEGORIES = ("playtest", "proofread", "pitch", "other")
@@ -155,6 +155,7 @@ def claim(connection, task, user, data, now):
         return task
     ensure(task["state"] == "open", 409, "already_claimed", "这件小事已经被认领或关闭，已更新可用任务。")
     ensure(task["deadline"] > now, 409, "expired", "已过截止时间，不能再认领。")
+    ensure(active_member(connection, task["circle_id"], task["author_id"]), 409, "author_left", "发起者已退出圈子，请等待管理员处理。")
     return move(connection, task, user, now, "claimed", "claimed", helper_id=user["id"],
                 due=min(now + DAY, task["deadline"]), claim_source=source(data, user))
 
@@ -258,6 +259,8 @@ def view(connection, task, user, now, detail=True):
     public["author"] = name_for(connection, task["circle_id"], task["author_id"])
     public["expired"] = (state == "open" and task["deadline"] <= now
                          or state in ("claimed", "revision") and task["due"] <= now)
+    public["claimable"] = (state == "open" and not owner and not public["expired"]
+                           and active_member(connection, task["circle_id"], task["author_id"]))
     if detail:
         delivery_sql = "SELECT id, body, link, created_at, helper_id FROM deliveries WHERE task_id = ?"
         params = (task["id"],)
@@ -280,7 +283,7 @@ def browse(connection, circle, user, now, available_only):
     sql = "SELECT * FROM tasks WHERE circle_id = ? AND state = 'open'"
     params = (circle["id"],)
     if available_only:
-        sql += " AND deadline > ? AND author_id <> ?"
+        sql += " AND deadline > ? AND author_id <> ? AND EXISTS (SELECT 1 FROM members m WHERE m.circle_id = tasks.circle_id AND m.user_id = tasks.author_id AND m.active = 1)"
         params += (now, user["id"])
     return [view(connection, task, user, now, detail=False) for task in connection.execute(sql + " ORDER BY deadline,id", params)]
 
